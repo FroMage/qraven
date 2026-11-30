@@ -625,24 +625,35 @@ public class BuildFileGenerator {
         }
         if (version == null) return;
 
+        jdtFormatterClasspath = resolveJdtFormatterClasspath(version);
+        Status.line("Resolved Eclipse JDT formatter classpath (" + version + ")");
+    }
+
+    /**
+     * Resolves the jars needed to run the Eclipse JDT formatter the way formatter-maven-plugin does.
+     * JDT needs more than the four obvious jars (ASTParser pulls in org.eclipse.core.resources,
+     * org.osgi.service.prefs, ...), so keep every Eclipse/OSGi jar of the plugin's classpath.
+     *
+     * @throws IllegalStateException if the plugin cannot be resolved: formatting must never be skipped silently
+     */
+    public String resolveJdtFormatterClasspath(String formatterPluginVersion) {
         List<String> jars = resolver.resolveAnnotationProcessorPath(
-                "net.revelc.code.formatter", "formatter-maven-plugin", version, null);
+                "net.revelc.code.formatter", "formatter-maven-plugin", formatterPluginVersion, null);
         List<String> jdtJars = jars.stream()
                 .filter(p -> {
                     String name = java.nio.file.Path.of(p).getFileName().toString();
-                    return name.startsWith("org.eclipse.jdt.core-")
+                    return name.startsWith("org.eclipse.")
                             || name.startsWith("ecj-")
-                            || name.startsWith("org.eclipse.text-")
-                            || name.startsWith("org.eclipse.equinox.common-");
+                            || name.startsWith("org.osgi.")
+                            || name.startsWith("osgi.annotation-");
                 })
                 .toList();
-        if (jdtJars.size() >= 4) {
-            jdtFormatterClasspath = String.join(java.io.File.pathSeparator, jdtJars);
-            Status.line("Resolved Eclipse JDT formatter classpath (" + version + ")");
-        } else if (!jdtJars.isEmpty()) {
-            jdtFormatterClasspath = String.join(java.io.File.pathSeparator, jdtJars);
-            Status.line("Resolved Eclipse JDT formatter classpath (" + version + ", " + jdtJars.size() + " jars)");
+        if (jdtJars.size() < 4) {
+            throw new IllegalStateException("Could not resolve the Eclipse JDT formatter classpath from "
+                    + "formatter-maven-plugin:" + formatterPluginVersion + " (resolved " + jdtJars.size()
+                    + " Eclipse/OSGi jars out of " + jars.size() + ")");
         }
+        return String.join(java.io.File.pathSeparator, jdtJars);
     }
 
     private void resolveKtfmtClasspath(List<ModuleInfo> modules) {
@@ -667,7 +678,9 @@ public class BuildFileGenerator {
                         return name.startsWith("spotless-lib-") && !name.contains("-extra");
                     })
                     .findFirst().orElse(null);
-            if (spotlessLibJar == null) return;
+            if (spotlessLibJar == null) {
+                throw new IllegalStateException("spotless-lib not found in spotless-maven-plugin:" + spotlessVersion);
+            }
 
             String ktfmtVersion = null;
             try (var cl = new java.net.URLClassLoader(
@@ -677,16 +690,19 @@ public class BuildFileGenerator {
                 java.lang.reflect.Method defaultVersion = ktfmtStep.getMethod("defaultVersion");
                 ktfmtVersion = (String) defaultVersion.invoke(null);
             }
-            if (ktfmtVersion == null) return;
+            if (ktfmtVersion == null) {
+                throw new IllegalStateException("could not determine the ktfmt version of spotless-lib");
+            }
 
             List<String> jars = resolver.resolveAnnotationProcessorPath(
                     "com.facebook", "ktfmt", ktfmtVersion, null);
-            if (!jars.isEmpty()) {
-                ktfmtClasspath = String.join(java.io.File.pathSeparator, jars);
-                Status.line("Resolved ktfmt classpath (" + ktfmtVersion + ")");
+            if (jars.isEmpty()) {
+                throw new IllegalStateException("could not resolve com.facebook:ktfmt:" + ktfmtVersion);
             }
+            ktfmtClasspath = String.join(java.io.File.pathSeparator, jars);
+            Status.line("Resolved ktfmt classpath (" + ktfmtVersion + ")");
         } catch (Exception e) {
-            Status.warning("WARNING: could not resolve ktfmt classpath: " + e.getMessage());
+            throw new IllegalStateException("Could not resolve the ktfmt classpath: " + e, e);
         }
     }
 

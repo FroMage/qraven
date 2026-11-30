@@ -1,5 +1,7 @@
 package io.github.fromage.qraven.tests;
 
+import io.github.fromage.qraven.hardcoded.BuildFileGenerator;
+import io.github.fromage.qraven.hardcoded.DependencyResolver;
 import io.github.fromage.qraven.hardcoded.runtime.CodeStyleHelper;
 
 import org.junit.jupiter.api.AfterAll;
@@ -12,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CodeStyleHelperTest {
 
@@ -130,5 +133,98 @@ class CodeStyleHelperTest {
 
         String result = Files.readString(dir.resolve("Test.java"));
         assertThat(result).isEqualTo(original);
+    }
+
+    // ---- Eclipse JDT formatter ----
+
+    /** A minimal config with the same comment-wrapping settings as Quarkus' eclipse-format.xml. */
+    private static final String FORMAT_XML = """
+            <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+            <profiles version="21"><profile kind="CodeFormatterProfile" name="t" version="21">
+            <setting id="org.eclipse.jdt.core.formatter.comment.format_javadoc_comments" value="true"/>
+            <setting id="org.eclipse.jdt.core.formatter.comment.line_length" value="60"/>
+            <setting id="org.eclipse.jdt.core.formatter.join_lines_in_comments" value="false"/>
+            <setting id="org.eclipse.jdt.core.formatter.lineSplit" value="128"/>
+            </profile></profiles>
+            """;
+
+    private static final String UNFORMATTED_JAVA = """
+            package com.test;
+
+            public class Test {
+                /**
+                 * <ul>
+                 * <li>This javadoc line is much longer than the configured sixty column limit.</li>
+                 * </ul>
+                 */
+                void   method( ) {}
+            }
+            """;
+
+    private Path projectWithFormatConfig(Path root) throws IOException {
+        Path cfg = root.resolve("independent-projects/ide-config/src/main/resources/eclipse-format.xml");
+        Files.createDirectories(cfg.getParent());
+        Files.writeString(cfg, FORMAT_XML);
+        return root;
+    }
+
+    @Test
+    void formatJava_formatsWithTheClasspathResolvedAtGenerateTime(@TempDir Path root, @TempDir Path src)
+            throws IOException {
+        // Same resolution as the generator does from formatter-maven-plugin: if this classpath is
+        // incomplete, JDT dies with NoClassDefFoundError and nothing gets formatted.
+        DependencyResolver resolver = new DependencyResolver();
+        String classpath = new BuildFileGenerator(root, root.resolve("out"), 1, resolver)
+                .resolveJdtFormatterClasspath("2.27.0");
+        CodeStyleHelper jdt = new CodeStyleHelper(projectWithFormatConfig(root), classpath, null);
+        try {
+            Path file = writeJavaFile(src, UNFORMATTED_JAVA);
+            assertThat(jdt.formatJavaFiles(src)).isEqualTo(1);
+            String result = Files.readString(file);
+            assertThat(result).contains("void method() {");
+            assertThat(result).doesNotContain("much longer than the configured sixty column limit.</li>");
+        } finally {
+            jdt.close();
+        }
+    }
+
+    @Test
+    void formatJava_incompleteClasspathFailsLoudly(@TempDir Path root, @TempDir Path src) throws IOException {
+        // Only the four "obvious" jars: JDT cannot parse. Must be an error, never a silent skip.
+        DependencyResolver resolver = new DependencyResolver();
+        String full = new BuildFileGenerator(root, root.resolve("out"), 1, resolver)
+                .resolveJdtFormatterClasspath("2.27.0");
+        String partial = java.util.Arrays.stream(full.split(java.io.File.pathSeparator))
+                .filter(p -> {
+                    String n = Path.of(p).getFileName().toString();
+                    return n.startsWith("org.eclipse.jdt.core-") || n.startsWith("ecj-")
+                            || n.startsWith("org.eclipse.text-") || n.startsWith("org.eclipse.equinox.common-");
+                })
+                .collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator));
+        CodeStyleHelper jdt = new CodeStyleHelper(projectWithFormatConfig(root), partial, null);
+        try {
+            writeJavaFile(src, UNFORMATTED_JAVA);
+            assertThatThrownBy(() -> jdt.formatJavaFiles(src))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Test.java");
+        } finally {
+            jdt.close();
+        }
+    }
+
+    @Test
+    void formatJava_missingJarsFailLoudly(@TempDir Path root, @TempDir Path src) throws IOException {
+        CodeStyleHelper jdt = new CodeStyleHelper(projectWithFormatConfig(root), root.resolve("nope.jar").toString(), null);
+        writeJavaFile(src, UNFORMATTED_JAVA);
+        assertThatThrownBy(() -> jdt.formatJavaFiles(src))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("initialization failed");
+    }
+
+    @Test
+    void formatJava_noFormatConfigInProjectIsNotAnError(@TempDir Path root, @TempDir Path src) throws IOException {
+        CodeStyleHelper jdt = new CodeStyleHelper(root, null, null);
+        writeJavaFile(src, UNFORMATTED_JAVA);
+        assertThat(jdt.formatJavaFiles(src)).isZero();
     }
 }

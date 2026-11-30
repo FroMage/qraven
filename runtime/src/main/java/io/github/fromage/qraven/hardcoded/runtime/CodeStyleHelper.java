@@ -39,7 +39,7 @@ public class CodeStyleHelper {
         if (javaFiles.isEmpty()) return 0;
 
         FormatterState state = getJdtFormatter();
-        if (state == null) return 0;
+        if (state == null) return 0; // project has no Eclipse format config: nothing to enforce
 
         int count = 0;
         for (Path file : javaFiles) {
@@ -57,7 +57,7 @@ public class CodeStyleHelper {
                     }
                 }
             } catch (Exception e) {
-                // skip file on error
+                throw failure("Java formatting failed for " + file, e);
             }
         }
         return count;
@@ -70,7 +70,7 @@ public class CodeStyleHelper {
             try {
                 jdtFormatter = initJdtFormatter();
             } catch (Exception e) {
-                System.err.println("WARN: Java formatter init failed: " + e.getMessage());
+                throw failure("Java formatter initialization failed", e);
             }
             return jdtFormatter;
         }
@@ -97,8 +97,8 @@ public class CodeStyleHelper {
             addJarUrl(urls, m2, "org.eclipse.platform", "org.eclipse.equinox.common");
         }
         if (urls.size() < 4) {
-            System.err.println("WARN: Eclipse JDT formatter jars not found");
-            return null;
+            throw new IllegalStateException("Eclipse JDT formatter jars not found (found " + urls.size()
+                    + " of the 4 required jars)");
         }
 
         URLClassLoader cl = new URLClassLoader(urls.toArray(new URL[0]),
@@ -114,7 +114,7 @@ public class CodeStyleHelper {
         Object formatter = createFormatter.invoke(null, options);
         if (formatter == null) {
             cl.close();
-            return null;
+            throw new IllegalStateException("Eclipse JDT could not create a code formatter from " + formatConfigFile);
         }
 
         Class<?> codeFormatterClass = cl.loadClass("org.eclipse.jdt.core.formatter.CodeFormatter");
@@ -166,7 +166,7 @@ public class CodeStyleHelper {
             try {
                 if (sortFileImports(file)) count++;
             } catch (Exception e) {
-                // skip file on error
+                throw failure("Import sorting failed for " + file, e);
             }
         }
         return count;
@@ -326,7 +326,6 @@ public class CodeStyleHelper {
         if (ktFiles.isEmpty()) return 0;
 
         KtfmtState state = getKtfmtFormatter();
-        if (state == null) return 0;
 
         int count = 0;
         for (Path file : ktFiles) {
@@ -339,7 +338,7 @@ public class CodeStyleHelper {
                     count++;
                 }
             } catch (Exception e) {
-                // skip file on error
+                throw failure("Kotlin formatting failed for " + file, e);
             }
         }
         return count;
@@ -352,7 +351,7 @@ public class CodeStyleHelper {
             try {
                 ktfmtFormatter = initKtfmt();
             } catch (Exception e) {
-                System.err.println("WARN: ktfmt init failed: " + e.getMessage());
+                throw failure("ktfmt initialization failed", e);
             }
             return ktfmtFormatter;
         }
@@ -377,8 +376,7 @@ public class CodeStyleHelper {
         }
 
         if (urls.isEmpty()) {
-            System.err.println("WARN: ktfmt jars not found");
-            return null;
+            throw new IllegalStateException("ktfmt jars not found");
         }
 
         URLClassLoader cl = new URLClassLoader(urls.toArray(new URL[0]),
@@ -401,6 +399,16 @@ public class CodeStyleHelper {
     }
 
     // ============== Helpers ==============
+
+    /**
+     * A formatter that cannot run must fail the build: files left unformatted are rejected by the
+     * project's own format check, far from the actual cause. Always carry the root cause along.
+     */
+    private static RuntimeException failure(String message, Exception e) {
+        Throwable root = e;
+        while (root.getCause() != null) root = root.getCause();
+        return new IllegalStateException(message + ": " + root, e);
+    }
 
     private List<Path> collectFiles(Path[] dirs, String extension) {
         List<Path> files = new ArrayList<>();
