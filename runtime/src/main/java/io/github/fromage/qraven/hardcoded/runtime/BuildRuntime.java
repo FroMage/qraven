@@ -581,7 +581,6 @@ public class BuildRuntime {
         };
     }
 
-    private volatile org.jetbrains.kotlin.cli.jvm.K2JVMCompiler kotlinCompiler;
     private volatile boolean fastKotlin;
 
     public void setFastKotlin(boolean enabled) {
@@ -590,7 +589,6 @@ public class BuildRuntime {
 
     public void warmupKotlin() {
         long start = System.currentTimeMillis();
-        kotlinCompiler = new org.jetbrains.kotlin.cli.jvm.K2JVMCompiler();
         if (fastKotlin) {
             jitWarmupKotlinCompiler();
         }
@@ -608,7 +606,7 @@ public class BuildRuntime {
                 Path outDir = tmpDir.resolve("out");
                 Files.createDirectories(outDir);
                 for (int i = 0; i < 3; i++) {
-                    kotlinCompiler.exec(
+                    new org.jetbrains.kotlin.cli.jvm.K2JVMCompiler().exec(
                             new PrintStream(java.io.OutputStream.nullOutputStream()),
                             new String[]{"-d", outDir.toString(), "-no-stdlib",
                                     "-jvm-target", "21", warmupKt.toString()});
@@ -776,8 +774,9 @@ public class BuildRuntime {
     }
 
     private void compileKotlinClassic(List<String> args) {
-        org.jetbrains.kotlin.cli.jvm.K2JVMCompiler compiler =
-                kotlinCompiler != null ? kotlinCompiler : new org.jetbrains.kotlin.cli.jvm.K2JVMCompiler();
+        // One compiler per call: an instance keeps per-compilation state (e.g. its performance manager) that is
+        // not thread safe, and modules compile in parallel. The JIT warmup is JVM-wide, not tied to an instance.
+        org.jetbrains.kotlin.cli.jvm.K2JVMCompiler compiler = new org.jetbrains.kotlin.cli.jvm.K2JVMCompiler();
 
         ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
         PrintStream errStream = new PrintStream(errBuf);

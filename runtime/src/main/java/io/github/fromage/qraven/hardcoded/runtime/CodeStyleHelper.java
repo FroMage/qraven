@@ -45,7 +45,9 @@ public class CodeStyleHelper {
         for (Path file : javaFiles) {
             try {
                 String source = Files.readString(file, StandardCharsets.UTF_8);
-                Object edit = state.formatMethod.invoke(state.formatter, state.formatKind,
+                // The JDT formatter keeps per-call state in the instance and is not thread safe, while
+                // modules are built in parallel and share this helper: use one formatter per thread.
+                Object edit = state.formatMethod.invoke(state.formatter(), state.formatKind,
                         source, 0, source.length(), 0, "\n");
                 if (edit != null) {
                     Object doc = state.docCtor.newInstance(source);
@@ -111,7 +113,7 @@ public class CodeStyleHelper {
 
         Class<?> toolFactoryClass = cl.loadClass("org.eclipse.jdt.core.ToolFactory");
         Method createFormatter = toolFactoryClass.getMethod("createCodeFormatter", Map.class);
-        Object formatter = createFormatter.invoke(null, options);
+        Object formatter = createFormatter.invoke(null, options); // fail early on a bad config
         if (formatter == null) {
             cl.close();
             throw new IllegalStateException("Eclipse JDT could not create a code formatter from " + formatConfigFile);
@@ -134,7 +136,14 @@ public class CodeStyleHelper {
         Method applyMethod = textEditClass.getMethod("apply", iDocumentClass);
         Method getMethod = documentClass.getMethod("get");
 
-        return new FormatterState(cl, formatter, formatMethod, kind, docCtor, applyMethod, getMethod);
+        ThreadLocal<Object> perThread = ThreadLocal.withInitial(() -> {
+            try {
+                return createFormatter.invoke(null, options);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Could not create an Eclipse JDT code formatter", e);
+            }
+        });
+        return new FormatterState(cl, perThread, formatMethod, kind, docCtor, applyMethod, getMethod);
     }
 
     private Map<String, String> parseEclipseFormatXml(Path xmlFile) throws IOException {
@@ -148,9 +157,12 @@ public class CodeStyleHelper {
         return options;
     }
 
-    private record FormatterState(URLClassLoader classLoader, Object formatter,
+    private record FormatterState(URLClassLoader classLoader, ThreadLocal<Object> formatters,
             Method formatMethod, int formatKind,
             Constructor<?> docCtor, Method applyMethod, Method getMethod) {
+        Object formatter() {
+            return formatters.get();
+        }
     }
 
     // ============== Import Sorting ==============
@@ -379,8 +391,10 @@ public class CodeStyleHelper {
             throw new IllegalStateException("ktfmt jars not found");
         }
 
+        // Isolated from the build's own classpath: ktfmt embeds its own Kotlin compiler, which must not
+        // be mixed with the (different) Kotlin compiler that qraven-runtime ships.
         URLClassLoader cl = new URLClassLoader(urls.toArray(new URL[0]),
-                getClass().getClassLoader());
+                ClassLoader.getPlatformClassLoader());
 
         Class<?> formatterClass = cl.loadClass("com.facebook.ktfmt.format.Formatter");
         Class<?> formattingOptionsClass = cl.loadClass("com.facebook.ktfmt.format.FormattingOptions");

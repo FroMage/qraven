@@ -189,6 +189,46 @@ class CodeStyleHelperTest {
     }
 
     @Test
+    void formatJava_isSafeWhenCalledConcurrently(@TempDir Path root, @TempDir Path src) throws IOException {
+        // Modules are built in parallel and share one helper; the JDT formatter is not thread safe.
+        String classpath = new BuildFileGenerator(root, root.resolve("out"), 1, new DependencyResolver())
+                .resolveJdtFormatterClasspath("2.27.0");
+        CodeStyleHelper jdt = new CodeStyleHelper(projectWithFormatConfig(root), classpath, null);
+        try {
+            java.util.List<Path> dirs = new java.util.ArrayList<>();
+            for (int i = 0; i < 16; i++) {
+                Path d = Files.createDirectory(src.resolve("d" + i));
+                Files.writeString(d.resolve("Test" + i + ".java"), UNFORMATTED_JAVA.replace("Test", "Test" + i));
+                dirs.add(d);
+            }
+            int total = dirs.parallelStream().mapToInt(d -> jdt.formatJavaFiles(d)).sum();
+            assertThat(total).isEqualTo(16);
+        } finally {
+            jdt.close();
+        }
+    }
+
+    @Test
+    void formatKotlin_isSafeWhenCalledConcurrently(@TempDir Path root, @TempDir Path src) throws IOException {
+        // Modules are built in parallel and share one helper: ktfmt's static initialisation must survive that.
+        String classpath = String.join(java.io.File.pathSeparator,
+                new DependencyResolver().resolveAnnotationProcessorPath("com.facebook", "ktfmt", "0.53", null));
+        CodeStyleHelper helper = new CodeStyleHelper(root, null, classpath);
+        try {
+            java.util.List<Path> dirs = new java.util.ArrayList<>();
+            for (int i = 0; i < 16; i++) {
+                Path d = Files.createDirectory(src.resolve("d" + i));
+                Files.writeString(d.resolve("T" + i + ".kt"), "package   t\nfun   f( ) = 1\n");
+                dirs.add(d);
+            }
+            int total = dirs.parallelStream().mapToInt(d -> helper.formatKotlinFiles(d)).sum();
+            assertThat(total).isEqualTo(16);
+        } finally {
+            helper.close();
+        }
+    }
+
+    @Test
     void formatJava_incompleteClasspathFailsLoudly(@TempDir Path root, @TempDir Path src) throws IOException {
         // Only the four "obvious" jars: JDT cannot parse. Must be an error, never a silent skip.
         DependencyResolver resolver = new DependencyResolver();
