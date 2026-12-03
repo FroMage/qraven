@@ -1055,18 +1055,48 @@ public class BuildRuntime {
                 manifest.getMainAttributes().putValue(entry.getKey(), entry.getValue());
             }
 
-            try (OutputStream fos = Files.newOutputStream(jarFile);
-                 JarOutputStream jos = new JarOutputStream(fos, manifest)) {
-                Files.walkFileTree(classesDir, new SimpleFileVisitor<>() {
-                    @Override
-                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                        String entryName = classesDir.relativize(file).toString().replace('\\', '/');
-                        jos.putNextEntry(new JarEntry(entryName));
-                        Files.copy(file, jos);
-                        jos.closeEntry();
-                        return FileVisitResult.CONTINUE;
+            // Same layout as Maven: META-INF/ and the manifest first, then all directory
+            // entries (parents before children), then the files. Consumers such as ShrinkWrap
+            // discover package contents by listing directory entries.
+            List<String> dirs = new ArrayList<>();
+            List<String> files = new ArrayList<>();
+            try (var walk = Files.walk(classesDir)) {
+                for (Path p : (Iterable<Path>) walk::iterator) {
+                    if (p.equals(classesDir)) {
+                        continue;
                     }
-                });
+                    String name = classesDir.relativize(p).toString().replace('\\', '/');
+                    if (Files.isDirectory(p)) {
+                        dirs.add(name + "/");
+                    } else {
+                        files.add(name);
+                    }
+                }
+            }
+            dirs.sort(null);
+            files.sort(null);
+
+            try (OutputStream fos = Files.newOutputStream(jarFile);
+                 JarOutputStream jos = new JarOutputStream(fos)) {
+                jos.putNextEntry(new JarEntry("META-INF/"));
+                jos.closeEntry();
+                jos.putNextEntry(new JarEntry("META-INF/MANIFEST.MF"));
+                manifest.write(jos);
+                jos.closeEntry();
+                for (String dir : dirs) {
+                    if (!dir.equals("META-INF/")) {
+                        jos.putNextEntry(new JarEntry(dir));
+                        jos.closeEntry();
+                    }
+                }
+                for (String file : files) {
+                    if (file.equals("META-INF/MANIFEST.MF")) {
+                        continue;
+                    }
+                    jos.putNextEntry(new JarEntry(file));
+                    Files.copy(classesDir.resolve(file), jos);
+                    jos.closeEntry();
+                }
             }
         } catch (IOException e) {
             throw new RuntimeException("Failed to create JAR " + jarFile, e);

@@ -165,6 +165,30 @@ class BuildRuntimeTest {
     }
 
     @Test
+    void createJar_hasDirectoryEntriesFirstInOrderWithoutDuplicates(@TempDir Path workDir) throws IOException {
+        Path classesDir = workDir.resolve("classes");
+        Files.createDirectories(classesDir.resolve("com/test/sub"));
+        Files.createDirectories(classesDir.resolve("META-INF/services"));
+        Files.writeString(classesDir.resolve("com/test/A.class"), "a");
+        Files.writeString(classesDir.resolve("com/test/sub/B.class"), "b");
+        Files.writeString(classesDir.resolve("META-INF/services/x.Y"), "z");
+        Files.writeString(classesDir.resolve("META-INF/MANIFEST.MF"), "Manifest-Version: 1.0\n");
+        Path jarFile = workDir.resolve("out.jar");
+
+        runtime.createJar(classesDir, jarFile);
+
+        List<String> names = new ArrayList<>();
+        try (JarFile jar = new JarFile(jarFile.toFile())) {
+            jar.stream().forEach(e -> names.add(e.getName()));
+        }
+        assertThat(names).doesNotHaveDuplicates();
+        assertThat(names).containsExactly(
+                "META-INF/", "META-INF/MANIFEST.MF",
+                "META-INF/services/", "com/", "com/test/", "com/test/sub/",
+                "META-INF/services/x.Y", "com/test/A.class", "com/test/sub/B.class");
+    }
+
+    @Test
     void createJar_withManifestEntries(@TempDir Path workDir) throws IOException {
         Path classesDir = workDir.resolve("classes");
         Path sourceDir = TEST_PROJECTS.resolve("simple-jar/src/main/java");
