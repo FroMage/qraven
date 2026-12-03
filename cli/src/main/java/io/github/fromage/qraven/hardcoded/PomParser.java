@@ -30,6 +30,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Queue;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -2197,24 +2199,112 @@ public class PomParser {
         }
     }
 
+    /**
+     * Rebuilds the manifest maven-jar-plugin would write: the entries maven-archiver adds by itself, the
+     * {@code addDefault*Entries} ones, then the configured {@code manifestEntries}. The plugin may be configured
+     * in {@code pluginManagement} only (the jar goal comes from the default lifecycle), at plugin level or in
+     * an execution, so all of these are read, the most specific last.
+     */
     private void extractManifestEntries(Model model, ModuleInfo info) {
         if (model.getBuild() == null) return;
-        for (Plugin plugin : model.getBuild().getPlugins()) {
-            if (!"maven-jar-plugin".equals(plugin.getArtifactId())) continue;
-            Xpp3Dom config = (Xpp3Dom) plugin.getConfiguration();
-            if (config == null) continue;
-            Xpp3Dom archive = config.getChild("archive");
-            if (archive == null) continue;
-            Xpp3Dom entries = archive.getChild("manifestEntries");
-            if (entries == null) continue;
-            Map<String, String> manifestEntries = new LinkedHashMap<>();
-            for (Xpp3Dom entry : entries.getChildren()) {
-                if (entry.getValue() != null) {
-                    manifestEntries.put(entry.getName(), entry.getValue());
+
+        List<Plugin> jarPlugins = new ArrayList<>();
+        if (model.getBuild().getPluginManagement() != null) {
+            jarPlugins.addAll(model.getBuild().getPluginManagement().getPlugins());
+        }
+        jarPlugins.addAll(model.getBuild().getPlugins());
+        jarPlugins.removeIf(plugin -> !"maven-jar-plugin".equals(plugin.getArtifactId()));
+        if (jarPlugins.isEmpty() && !"jar".equals(model.getPackaging())) return;
+
+        List<Xpp3Dom> configs = new ArrayList<>();
+        String pluginVersion = null;
+        for (Plugin plugin : jarPlugins) {
+            if (plugin.getVersion() != null) pluginVersion = plugin.getVersion();
+            if (plugin.getConfiguration() != null) configs.add((Xpp3Dom) plugin.getConfiguration());
+            for (PluginExecution execution : plugin.getExecutions()) {
+                if (("default-jar".equals(execution.getId()) || execution.getGoals().contains("jar"))
+                        && execution.getConfiguration() != null) {
+                    configs.add((Xpp3Dom) execution.getConfiguration());
                 }
             }
-            info.setManifestEntries(manifestEntries);
         }
+
+        boolean specificationEntries = false;
+        boolean implementationEntries = false;
+        Map<String, String> configured = new LinkedHashMap<>();
+        for (Xpp3Dom config : configs) {
+            Xpp3Dom archive = config.getChild("archive");
+            if (archive == null) continue;
+            Xpp3Dom manifest = archive.getChild("manifest");
+            if (manifest != null) {
+                specificationEntries = flag(manifest, "addDefaultSpecificationEntries", specificationEntries);
+                implementationEntries = flag(manifest, "addDefaultImplementationEntries", implementationEntries);
+            }
+            Xpp3Dom entries = archive.getChild("manifestEntries");
+            if (entries == null) continue;
+            for (Xpp3Dom entry : entries.getChildren()) {
+                if (entry.getValue() != null) {
+                    configured.put(entry.getName(), entry.getValue());
+                }
+            }
+        }
+
+        Map<String, String> manifestEntries = new LinkedHashMap<>();
+        if (pluginVersion != null) {
+            manifestEntries.put("Created-By", "Maven JAR Plugin " + pluginVersion);
+        }
+        // maven-archiver 3.6.4+ (maven-jar-plugin 3.5+) also records the Java release the module targets.
+        String release = javaRelease(model);
+        if (release != null && isAtLeast(pluginVersion, 3, 5)) {
+            manifestEntries.put("Java-Version", release);
+        }
+        manifestEntries.put("Build-Jdk-Spec", System.getProperty("java.specification.version"));
+        String title = model.getName() != null ? model.getName() : model.getArtifactId();
+        if (specificationEntries) {
+            manifestEntries.put("Specification-Title", title);
+            manifestEntries.put("Specification-Version", specificationVersion(model.getVersion()));
+        }
+        if (implementationEntries) {
+            manifestEntries.put("Implementation-Title", title);
+            manifestEntries.put("Implementation-Version", model.getVersion());
+            if (model.getOrganization() != null && model.getOrganization().getName() != null) {
+                manifestEntries.put("Implementation-Vendor", model.getOrganization().getName());
+            }
+        }
+        manifestEntries.putAll(configured);
+        // An unresolved placeholder (e.g. a value computed by a Maven extension) is not worth writing out.
+        manifestEntries.values().removeIf(v -> v == null || v.contains("${"));
+        info.setManifestEntries(manifestEntries);
+    }
+
+    private static String javaRelease(Model model) {
+        Properties props = model.getProperties();
+        if (props == null) return null;
+        for (String name : List.of("maven.compiler.release", "maven.compiler.target")) {
+            String value = props.getProperty(name);
+            if (value != null && !value.isBlank() && !value.contains("${")) return value.trim();
+        }
+        return null;
+    }
+
+    private static boolean isAtLeast(String version, int major, int minor) {
+        if (version == null) return false;
+        Matcher m = Pattern.compile("^(\\d+)\\.(\\d+)").matcher(version);
+        if (!m.find()) return false;
+        int maj = Integer.parseInt(m.group(1));
+        int min = Integer.parseInt(m.group(2));
+        return maj > major || (maj == major && min >= minor);
+    }
+
+    private static boolean flag(Xpp3Dom parent, String name, boolean current) {
+        Xpp3Dom child = parent.getChild(name);
+        return child != null && child.getValue() != null ? Boolean.parseBoolean(child.getValue().trim()) : current;
+    }
+
+    /** maven-archiver's Specification-Version: major.minor of the project version. */
+    private static String specificationVersion(String version) {
+        Matcher m = Pattern.compile("^(\\d+)(?:\\.(\\d+))?").matcher(version);
+        return m.find() ? m.group(1) + "." + (m.group(2) != null ? m.group(2) : "0") : version;
     }
 
     private boolean hasJavaFiles(Path dir) {

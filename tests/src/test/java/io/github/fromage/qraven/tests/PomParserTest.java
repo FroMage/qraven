@@ -115,8 +115,9 @@ class PomParserTest {
         }
 
         @Test
-        void noManifestEntries() {
-            assertThat(modules.get(0).getManifestEntries()).isEmpty();
+        void onlyDefaultManifestEntries() {
+            // Nothing configured: only what maven-archiver always adds.
+            assertThat(modules.get(0).getManifestEntries()).containsOnlyKeys("Build-Jdk-Spec");
         }
 
         @Test
@@ -319,6 +320,50 @@ class PomParserTest {
         void manifestVersionIsInterpolated() {
             Map<String, String> entries = modules.get(0).getManifestEntries();
             assertThat(entries).containsEntry("Implementation-Version", "1.0.0");
+        }
+    }
+
+    @Nested
+    class ManagedManifestEntries {
+
+        static List<ModuleInfo> modules;
+
+        @BeforeAll
+        static void parse() {
+            modules = parseProject("manifest-managed");
+        }
+
+        @Test
+        void readsJarPluginConfiguredOnlyInPluginManagement() {
+            Map<String, String> entries = modules.get(0).getManifestEntries();
+            assertThat(entries).containsEntry("Implementation-URL", "https://example.com/managed");
+        }
+
+        @Test
+        void addsMavenArchiverDefaults() {
+            Map<String, String> entries = modules.get(0).getManifestEntries();
+            assertThat(entries).containsEntry("Created-By", "Maven JAR Plugin 3.4.2");
+            assertThat(entries).containsEntry("Build-Jdk-Spec", System.getProperty("java.specification.version"));
+        }
+
+        @Test
+        void javaVersionOnlyForJarPlugin35AndLater() {
+            // The project pins maven-jar-plugin 3.4.2, whose archiver doesn't write Java-Version.
+            assertThat(modules.get(0).getManifestEntries()).doesNotContainKey("Java-Version");
+        }
+
+        @Test
+        void addsDefaultSpecificationAndImplementationEntries() {
+            Map<String, String> entries = modules.get(0).getManifestEntries();
+            assertThat(entries).containsEntry("Specification-Title", "Manifest Managed Project");
+            assertThat(entries).containsEntry("Specification-Version", "2.3");
+            assertThat(entries).containsEntry("Implementation-Title", "Manifest Managed Project");
+            assertThat(entries).containsEntry("Implementation-Version", "2.3.4-SNAPSHOT");
+        }
+
+        @Test
+        void dropsUnresolvedPlaceholders() {
+            assertThat(modules.get(0).getManifestEntries()).doesNotContainKey("Computed");
         }
     }
 
