@@ -144,6 +144,16 @@ class PomParserTest {
         }
 
         @Test
+        void childrenAreBuiltAfterTheirReactorParent() {
+            for (String childId : List.of("core", "util", "app")) {
+                assertThat(findModule(modules, childId).getBuildOrderReactorDependencies())
+                        .as("build order of %s", childId).contains("multi-module-parent");
+            }
+            assertThat(findModule(modules, "multi-module-parent").getBuildOrderReactorDependencies())
+                    .isEmpty();
+        }
+
+        @Test
         void parentIsPomPackaging() {
             ModuleInfo parent = findModule(modules, "multi-module-parent");
             assertThat(parent.getPackaging()).isEqualTo("pom");
@@ -587,6 +597,30 @@ class PomParserTest {
     }
 
     @Nested
+    class PluginDependency {
+
+        static List<ModuleInfo> modules;
+
+        @BeforeAll
+        static void parse() {
+            modules = parseProject("plugin-dependency");
+        }
+
+        @Test
+        void reactorModuleUsedByAPluginIsBuiltBeforeTheModuleUsingIt() {
+            ModuleInfo app = findModule(modules, "plugin-dependency-app");
+            assertThat(app.getBuildOrderReactorDependencies()).contains("plugin-dependency-rules");
+            assertThat(app.getReactorDependencies()).doesNotContain("plugin-dependency-rules");
+        }
+
+        @Test
+        void aModuleIsNotBuiltAfterItself() {
+            assertThat(findModule(modules, "plugin-dependency-rules").getBuildOrderReactorDependencies())
+                    .doesNotContain("plugin-dependency-rules");
+        }
+    }
+
+    @Nested
     class PomTypeDependency {
 
         static List<ModuleInfo> modules;
@@ -599,7 +633,9 @@ class PomParserTest {
         @Test
         void isOnlyBuiltBefore() {
             ModuleInfo app = findModule(modules, "app");
-            assertThat(app.getBuildOrderReactorDependencies()).containsExactly("lib");
+            // lib (the pom-type dependency), and the reactor parent: both only order the build.
+            assertThat(app.getBuildOrderReactorDependencies())
+                    .containsExactlyInAnyOrder("lib", "pom-type-dependency-parent");
         }
 
         @Test

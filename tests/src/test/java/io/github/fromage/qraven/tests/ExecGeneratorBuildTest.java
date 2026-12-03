@@ -123,7 +123,8 @@ class ExecGeneratorBuildTest {
 
         BuildResult result = runBuild(outputDir, project, "-pl", "exec-generator-app", "-am");
         assertThat(result.exitCode()).as(result.output()).isEqualTo(0);
-        assertThat(result.output()).contains("Filtered to 2 modules");
+        // The app, the generator module and the parent POM.
+        assertThat(result.output()).contains("Filtered to 3 modules");
         assertThat(project.resolve("app/target/exec-generator-app-1.0.0.jar")).exists();
     }
 

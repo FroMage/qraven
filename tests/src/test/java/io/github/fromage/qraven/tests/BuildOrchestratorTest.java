@@ -82,6 +82,16 @@ class BuildOrchestratorTest {
     }
 
     @Test
+    void filteredBuild_alsoMakeIncludesTheReactorParent(@TempDir Path outputDir) throws Exception {
+        Path buildJar = generateBuildJar("multi-module", outputDir);
+        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+
+        // Without the parent POM installed, the module can't be resolved from the local repository.
+        String output = runBuild(buildJar, projectDir, "-pl", "core", "-am");
+        assertThat(output).contains("Filtered to 2 modules");
+    }
+
+    @Test
     void filteredBuild_multipleModules(@TempDir Path outputDir) throws Exception {
         Path buildJar = generateBuildJar("multi-module", outputDir);
         Path projectDir = TEST_PROJECTS.resolve("multi-module");

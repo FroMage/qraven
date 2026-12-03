@@ -220,6 +220,33 @@ public class PomParser {
     private void resolveOwn(Model model, ModuleInfo info, Set<String> reactorGAs, List<String> resolveTimings) {
         extractCompilerConfig(model, info, reactorGAs);
 
+        // Like Maven's reactor, build (and so also-make, and install) the parent before its children: a child
+        // can't be resolved from the local repository without its parent POM.
+        if (info.getParentArtifactId() != null
+                && reactorGAs.contains(info.getParentGroupId() + ":" + info.getParentArtifactId())
+                && !info.getParentArtifactId().equals(info.getArtifactId())
+                && !info.getBuildOrderReactorDependencies().contains(info.getParentArtifactId())) {
+            info.getBuildOrderReactorDependencies().add(info.getParentArtifactId());
+        }
+
+        // Same for the reactor modules that plugins depend on (e.g. enforcer rules): Maven resolves them from the
+        // local repository when it runs the plugin.
+        if (model.getBuild() != null) {
+            List<Plugin> plugins = new ArrayList<>(model.getBuild().getPlugins());
+            if (model.getBuild().getPluginManagement() != null) {
+                plugins.addAll(model.getBuild().getPluginManagement().getPlugins());
+            }
+            for (Plugin plugin : plugins) {
+                for (Dependency dep : plugin.getDependencies()) {
+                    if (reactorGAs.contains(dep.getGroupId() + ":" + dep.getArtifactId())
+                            && !dep.getArtifactId().equals(info.getArtifactId())
+                            && !info.getBuildOrderReactorDependencies().contains(dep.getArtifactId())) {
+                        info.getBuildOrderReactorDependencies().add(dep.getArtifactId());
+                    }
+                }
+            }
+        }
+
         if (!"pom".equals(info.getPackaging())) {
             resolver.setCurrentModule(info.getArtifactId());
             try {
