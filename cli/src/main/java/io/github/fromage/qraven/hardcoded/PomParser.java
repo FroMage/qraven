@@ -2231,7 +2231,8 @@ public class PomParser {
 
         boolean specificationEntries = false;
         boolean implementationEntries = false;
-        Map<String, String> configured = new LinkedHashMap<>();
+        // Sorted, like maven-archiver does with the configured manifestEntries.
+        Map<String, String> configured = new java.util.TreeMap<>();
         for (Xpp3Dom config : configs) {
             Xpp3Dom archive = config.getChild("archive");
             if (archive == null) continue;

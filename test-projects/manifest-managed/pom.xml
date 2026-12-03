@@ -30,7 +30,9 @@
                                 <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
                             </manifest>
                             <manifestEntries>
+                                <Z-Last>z</Z-Last>
                                 <Implementation-URL>${the.url}</Implementation-URL>
+                                <A-First>a</A-First>
                                 <Computed>${not.defined.anywhere}</Computed>
                             </manifestEntries>
                         </archive>

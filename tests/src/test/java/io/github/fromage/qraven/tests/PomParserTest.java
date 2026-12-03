@@ -362,6 +362,14 @@ class PomParserTest {
         }
 
         @Test
+        void configuredEntriesAreSortedAfterTheDefaults() {
+            List<String> keys = new java.util.ArrayList<>(modules.get(0).getManifestEntries().keySet());
+            assertThat(keys.subList(keys.size() - 3, keys.size()))
+                    .containsExactly("A-First", "Implementation-URL", "Z-Last");
+            assertThat(keys.indexOf("Implementation-Version")).isLessThan(keys.indexOf("A-First"));
+        }
+
+        @Test
         void dropsUnresolvedPlaceholders() {
             assertThat(modules.get(0).getManifestEntries()).doesNotContainKey("Computed");
         }
