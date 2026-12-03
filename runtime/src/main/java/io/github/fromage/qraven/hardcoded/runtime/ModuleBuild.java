@@ -768,6 +768,14 @@ public abstract class ModuleBuild {
                 return;
             }
         }
+        if (mainBuildClasspath == null) {
+            // pom-packaged modules never record a main classpath: nothing to test-compile
+            buildSucceeded = true;
+            if (progress != null) {
+                progress.moduleCompleted(getThreadIndex(), artifactId(), true);
+            }
+            return;
+        }
         try {
             if ((hasTestJavaSources() || hasTestKotlinSources()
                     || hasTestProtobufSources() || hasGenerateCodeTestsGoal())
