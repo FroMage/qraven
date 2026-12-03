@@ -189,6 +189,37 @@ class BuildRuntimeTest {
     }
 
     @Test
+    void createJar_writesMavenDescriptorSorted(@TempDir Path workDir) throws IOException {
+        Path classesDir = workDir.resolve("classes");
+        Files.createDirectories(classesDir.resolve("com/test"));
+        Files.writeString(classesDir.resolve("com/test/A.class"), "a");
+        Path pom = workDir.resolve("pom.xml");
+        Files.writeString(pom, "<project/>\n");
+        Path jarFile = workDir.resolve("out.jar");
+
+        runtime.createJar(classesDir, jarFile, Map.of(),
+                new BuildRuntime.MavenDescriptor("org.acme", "my-lib", "1.2.3", pom));
+
+        List<String> names = new ArrayList<>();
+        try (JarFile jar = new JarFile(jarFile.toFile())) {
+            jar.stream().forEach(e -> names.add(e.getName()));
+            assertThat(new String(jar.getInputStream(
+                    jar.getEntry("META-INF/maven/org.acme/my-lib/pom.properties")).readAllBytes()))
+                    .isEqualTo("artifactId=my-lib\ngroupId=org.acme\nversion=1.2.3\n");
+            assertThat(new String(jar.getInputStream(
+                    jar.getEntry("META-INF/maven/org.acme/my-lib/pom.xml")).readAllBytes()))
+                    .isEqualTo("<project/>\n");
+        }
+        assertThat(names).doesNotHaveDuplicates();
+        assertThat(names).containsExactly(
+                "META-INF/", "META-INF/MANIFEST.MF",
+                "META-INF/maven/", "META-INF/maven/org.acme/", "META-INF/maven/org.acme/my-lib/",
+                "com/", "com/test/",
+                "META-INF/maven/org.acme/my-lib/pom.properties", "META-INF/maven/org.acme/my-lib/pom.xml",
+                "com/test/A.class");
+    }
+
+    @Test
     void createJar_withManifestEntries(@TempDir Path workDir) throws IOException {
         Path classesDir = workDir.resolve("classes");
         Path sourceDir = TEST_PROJECTS.resolve("simple-jar/src/main/java");

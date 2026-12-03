@@ -635,7 +635,8 @@ public abstract class ModuleBuild {
                 if (progress != null) progress.phaseChanged(threadIdx, artifactId(), "jar", 0);
                 t = System.currentTimeMillis();
                 Files.createDirectories(classesDir());
-                runtime.createJar(classesDir(), jarFile(), manifestEntries());
+                runtime.createJar(classesDir(), jarFile(), manifestEntries(),
+                        new BuildRuntime.MavenDescriptor(groupId(), artifactId(), version(), baseDir().resolve("pom.xml")));
                 recordPhase("jar", t);
 
                 List<ShadeExecution> shadeExecs = shadeExecutions();

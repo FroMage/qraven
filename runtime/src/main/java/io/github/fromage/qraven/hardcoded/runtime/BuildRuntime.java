@@ -29,6 +29,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.jar.Attributes;
@@ -1043,6 +1046,14 @@ public class BuildRuntime {
     }
 
     public void createJar(Path classesDir, Path jarFile, Map<String, String> manifestEntries) {
+        createJar(classesDir, jarFile, manifestEntries, null);
+    }
+
+    /** The Maven coordinates and POM of a module, written under {@code META-INF/maven/} like Maven does. */
+    public record MavenDescriptor(String groupId, String artifactId, String version, Path pomFile) {}
+
+    public void createJar(Path classesDir, Path jarFile, Map<String, String> manifestEntries,
+                          MavenDescriptor descriptor) {
         if (!Files.isDirectory(classesDir)) {
             return;
         }
@@ -1056,10 +1067,12 @@ public class BuildRuntime {
             }
 
             // Same layout as Maven: META-INF/ and the manifest first, then all directory
-            // entries (parents before children), then the files. Consumers such as ShrinkWrap
-            // discover package contents by listing directory entries.
-            List<String> dirs = new ArrayList<>();
-            List<String> files = new ArrayList<>();
+            // entries (parents before children), then the files, each group sorted and each
+            // entry written once. Consumers such as ShrinkWrap discover package contents by
+            // listing directory entries.
+            Set<String> dirs = new TreeSet<>();
+            Map<String, Path> files = new TreeMap<>();
+            Map<String, byte[]> generated = new TreeMap<>();
             try (var walk = Files.walk(classesDir)) {
                 for (Path p : (Iterable<Path>) walk::iterator) {
                     if (p.equals(classesDir)) {
@@ -1069,12 +1082,26 @@ public class BuildRuntime {
                     if (Files.isDirectory(p)) {
                         dirs.add(name + "/");
                     } else {
-                        files.add(name);
+                        files.put(name, p);
                     }
                 }
             }
-            dirs.sort(null);
-            files.sort(null);
+            if (descriptor != null) {
+                String base = "META-INF/maven/" + descriptor.groupId() + "/" + descriptor.artifactId() + "/";
+                dirs.add("META-INF/maven/");
+                dirs.add("META-INF/maven/" + descriptor.groupId() + "/");
+                dirs.add(base);
+                if (descriptor.pomFile() != null && Files.isRegularFile(descriptor.pomFile())) {
+                    files.put(base + "pom.xml", descriptor.pomFile());
+                }
+                generated.put(base + "pom.properties", ("artifactId=" + descriptor.artifactId() + "\n"
+                        + "groupId=" + descriptor.groupId() + "\n"
+                        + "version=" + descriptor.version() + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+            dirs.remove("META-INF/");
+            files.remove("META-INF/MANIFEST.MF");
+            Set<String> names = new TreeSet<>(files.keySet());
+            names.addAll(generated.keySet());
 
             try (OutputStream fos = Files.newOutputStream(jarFile);
                  JarOutputStream jos = new JarOutputStream(fos)) {
@@ -1084,17 +1111,17 @@ public class BuildRuntime {
                 manifest.write(jos);
                 jos.closeEntry();
                 for (String dir : dirs) {
-                    if (!dir.equals("META-INF/")) {
-                        jos.putNextEntry(new JarEntry(dir));
-                        jos.closeEntry();
-                    }
+                    jos.putNextEntry(new JarEntry(dir));
+                    jos.closeEntry();
                 }
-                for (String file : files) {
-                    if (file.equals("META-INF/MANIFEST.MF")) {
-                        continue;
+                for (String name : names) {
+                    jos.putNextEntry(new JarEntry(name));
+                    byte[] content = generated.get(name);
+                    if (content != null) {
+                        jos.write(content);
+                    } else {
+                        Files.copy(files.get(name), jos);
                     }
-                    jos.putNextEntry(new JarEntry(file));
-                    Files.copy(classesDir.resolve(file), jos);
                     jos.closeEntry();
                 }
             }
