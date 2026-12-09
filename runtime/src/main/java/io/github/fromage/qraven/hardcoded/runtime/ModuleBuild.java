@@ -616,7 +616,8 @@ public abstract class ModuleBuild {
                     if (hasKotlinJava) {
                         extraDirs.add(kotlinSourceDir());
                     }
-                    runtime.compile(sourceDir(), classesDir(), fullClasspath,
+                    runtime.compile(sourceDir(), classesDir(), targetDir().resolve("generated-sources/annotations"),
+                            fullClasspath,
                             apPaths, isApCacheable(), compilerArgs(),
                             extraDirs.toArray(new Path[0]));
                     recordPhase(compilePhase, t);
@@ -937,7 +938,8 @@ public abstract class ModuleBuild {
             String testCompilePhase = testApPaths.isEmpty() ? "test-compile" : "test-compile+apt";
             if (progress != null) progress.phaseChanged(threadIdx, artifactId(), testCompilePhase, 0);
             t = System.currentTimeMillis();
-            runtime.compile(testSourceDir(), testClassesDir(), testCp,
+            runtime.compile(testSourceDir(), testClassesDir(), targetDir().resolve("generated-test-sources/test-annotations"),
+                    testCp,
                     testApPaths, isTestApCacheable(), testCompilerArgs(),
                     testExtraDirs.toArray(new Path[0]));
             recordPhase(testCompilePhase, t);

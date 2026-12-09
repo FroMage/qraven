@@ -416,6 +416,17 @@ public class BuildRuntime {
     public void compile(Path sourceDir, Path outputDir, List<String> classpath,
                         List<String> annotationProcessorPaths, boolean apCacheable,
                         List<String> compilerArgs, Path... extraSourceDirs) {
+        compile(sourceDir, outputDir, null, classpath, annotationProcessorPaths, apCacheable, compilerArgs,
+                extraSourceDirs);
+    }
+
+    /**
+     * @param generatedSourcesDir where annotation processors write the sources they generate, like Maven does
+     *        ({@code target/generated-sources/annotations}); without it javac puts them next to the classes
+     */
+    public void compile(Path sourceDir, Path outputDir, Path generatedSourcesDir, List<String> classpath,
+                        List<String> annotationProcessorPaths, boolean apCacheable,
+                        List<String> compilerArgs, Path... extraSourceDirs) {
         List<Path> sourceFiles = new ArrayList<>();
         if (Files.isDirectory(sourceDir)) {
             try (var stream = Files.walk(sourceDir)) {
@@ -465,6 +476,15 @@ public class BuildRuntime {
         }
 
         if (!annotationProcessorPaths.isEmpty()) {
+            if (generatedSourcesDir != null) {
+                try {
+                    Files.createDirectories(generatedSourcesDir);
+                } catch (IOException e) {
+                    throw new RuntimeException("Failed to create output dir " + generatedSourcesDir, e);
+                }
+                options.add("-s");
+                options.add(generatedSourcesDir.toString());
+            }
             options.add("-processorpath");
             options.add(String.join(File.pathSeparator, annotationProcessorPaths));
         } else {

@@ -171,7 +171,10 @@ class DeletedSourceBuildTest {
         Path buildJar = outputDir.resolve("build.jar");
 
         run(buildJar, project);
+        // like Maven: the generated source is under generated-sources/annotations, not next to the classes
+        assertThat(project.resolve("app/target/generated-sources/annotations/com/test/AnotherGenerated.java")).exists();
         assertThat(project.resolve("app/target/classes/com/test/AnotherGenerated.class")).exists();
+        assertThat(project.resolve("app/target/classes/com/test/AnotherGenerated.java")).doesNotExist();
 
         Files.delete(annotated);
         Files.setLastModifiedTime(annotated.getParent(), FileTime.fromMillis(System.currentTimeMillis() + 5000));
