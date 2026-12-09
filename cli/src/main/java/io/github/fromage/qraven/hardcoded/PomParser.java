@@ -878,6 +878,7 @@ public class PomParser {
         detectExtensionPlugin(model, info);
         detectQuarkusBuildPlugin(model, info);
         detectShadePlugin(model, info);
+        detectClassifierJarExecutions(model, baseDir, info);
         detectPlatformBomPlugin(model, info);
         detectExecSourceGenerators(model, baseDir, info);
         detectBuildHelperSources(model, baseDir, info);
@@ -1467,6 +1468,36 @@ public class PomParser {
                     info.setSpotlessPluginVersion(plugin.getVersion());
                 }
             }
+        }
+    }
+
+    /**
+     * maven-jar-plugin:jar executions with a classifier (other than the default one) attach an extra jar to the
+     * module, made of {@code classesDirectory} filtered by {@code includes}/{@code excludes}.
+     */
+    private void detectClassifierJarExecutions(Model model, Path baseDir, ModuleInfo info) {
+        if (model.getBuild() == null) return;
+        List<ModuleInfo.JarExecution> executions = new ArrayList<>();
+        for (Plugin plugin : model.getBuild().getPlugins()) {
+            if (!"maven-jar-plugin".equals(plugin.getArtifactId())) continue;
+            Xpp3Dom pluginConfig = (Xpp3Dom) plugin.getConfiguration();
+            for (PluginExecution exec : plugin.getExecutions()) {
+                if (!exec.getGoals().contains("jar")) continue;
+                Xpp3Dom execConfig = (Xpp3Dom) exec.getConfiguration();
+                String classifier = extractConfigValue("classifier", execConfig, pluginConfig);
+                if (classifier == null || classifier.isBlank()) continue;
+                String classesDirectory = extractConfigValue("classesDirectory", execConfig, pluginConfig);
+                classesDirectory = classesDirectory == null || classesDirectory.isBlank()
+                        ? "${project.build.directory}/classes" : portablePath(classesDirectory.trim(), baseDir);
+                String skipIfEmpty = extractConfigValue("skipIfEmpty", execConfig, pluginConfig);
+                executions.add(new ModuleInfo.JarExecution(exec.getId(), classifier.trim(), classesDirectory,
+                        extractConfigList("includes", execConfig, pluginConfig),
+                        extractConfigList("excludes", execConfig, pluginConfig),
+                        skipIfEmpty != null && Boolean.parseBoolean(skipIfEmpty.trim())));
+            }
+        }
+        if (!executions.isEmpty()) {
+            info.setJarExecutions(executions);
         }
     }
 

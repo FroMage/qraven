@@ -103,6 +103,7 @@ public class ModuleInfo {
     private String projectName;
     private String projectDescription;
     private List<ShadeExecution> shadeExecutions = new ArrayList<>();
+    private List<JarExecution> jarExecutions = new ArrayList<>();
     /**
      * The pom files the effective model was built from (own pom, parents, imported BOMs), with their content hash,
      * so incremental generation can tell whether this module's model could have changed.
@@ -127,6 +128,12 @@ public class ModuleInfo {
     public record ShadeExecution(String id, boolean attached, String classifier,
             List<String> includeArtifacts, List<ShadeFilter> filters, String mainClass) {}
     public record ShadeFilter(String artifact, List<String> excludes) {}
+    /**
+     * An extra maven-jar-plugin:jar execution with a classifier: it packages {@code classesDirectory} (which may
+     * contain ${project.basedir} or ${project.build.directory}) into an attached {@code -classifier.jar}.
+     */
+    public record JarExecution(String id, String classifier, String classesDirectory,
+            List<String> includes, List<String> excludes, boolean skipIfEmpty) {}
 
     public Map<String, String> getInputPomHashes() { return inputPomHashes; }
     public void setInputPomHashes(Map<String, String> v) { this.inputPomHashes = v; }
@@ -403,6 +410,8 @@ public class ModuleInfo {
 
     public List<ShadeExecution> getShadeExecutions() { return shadeExecutions; }
     public void setShadeExecutions(List<ShadeExecution> shadeExecutions) { this.shadeExecutions = shadeExecutions; }
+    public List<JarExecution> getJarExecutions() { return jarExecutions; }
+    public void setJarExecutions(List<JarExecution> jarExecutions) { this.jarExecutions = jarExecutions; }
 
     @Override
     public String toString() {

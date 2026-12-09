@@ -105,6 +105,7 @@ public final class DataModuleBuild extends ModuleBuild {
     private final String kotlinApiVersion;
     private final List<String> kotlinPluginOptions;
     private final List<ShadeExecution> shadeExecutions;
+    private final List<JarExecution> jarExecutions;
     private final List<SourceGenerator> sourceGenerators;
     private final List<String> generatorClasspath;
     private final List<String> addedSourceDirs;
@@ -224,6 +225,12 @@ public final class DataModuleBuild extends ModuleBuild {
                     List.copyOf(filters), e.mainClass()));
         }
         shadeExecutions = List.copyOf(shades);
+        List<JarExecution> jars = new ArrayList<>();
+        for (ModuleInfo.JarExecution e : m.getJarExecutions()) {
+            jars.add(new JarExecution(e.id(), e.classifier(), e.classesDirectory(), List.copyOf(e.includes()),
+                    List.copyOf(e.excludes()), e.skipIfEmpty()));
+        }
+        jarExecutions = List.copyOf(jars);
         List<SourceGenerator> generators = new ArrayList<>();
         for (ModuleInfo.SourceGenerator g : m.getSourceGenerators()) {
             generators.add(new SourceGenerator(g.mainClass(), List.copyOf(g.arguments()), g.skipWhen()));
@@ -329,6 +336,7 @@ public final class DataModuleBuild extends ModuleBuild {
     @Override public String kotlinLanguageVersion() { return kotlinLanguageVersion; }
     @Override public String kotlinApiVersion() { return kotlinApiVersion; }
     @Override public List<ShadeExecution> shadeExecutions() { return shadeExecutions; }
+    @Override public List<JarExecution> jarExecutions() { return jarExecutions; }
     @Override public List<SourceGenerator> sourceGenerators() { return sourceGenerators; }
     @Override public List<String> generatorClasspath() { return generatorClasspath; }
     @Override public List<String> addedSourceDirs() { return addedSourceDirs; }
@@ -370,7 +378,7 @@ public final class DataModuleBuild extends ModuleBuild {
                 hasSisuPlugin, generateCodeSkipWhen, quarkusBuildProperties, deploymentClasspath,
                 runtimeExtensionArtifacts, extensionDevProperties, protocVersion, grpcVersion, quarkusGrpcVersion, protobufProtocVersion, protobufGrpcPluginVersion,
                 allReactorExtensionDeployments, pluginName, pluginDescription, kotlinCompilerPlugins,
-                kotlinPluginOptions, kotlinVersion, kotlinLanguageVersion, kotlinApiVersion, shadeExecutions, sourceGenerators, generatorClasspath, addedSourceDirs
+                kotlinPluginOptions, kotlinVersion, kotlinLanguageVersion, kotlinApiVersion, shadeExecutions, jarExecutions, sourceGenerators, generatorClasspath, addedSourceDirs
             };
             for (Object value : values) {
                 hash(digest, value);
@@ -419,6 +427,9 @@ public final class DataModuleBuild extends ModuleBuild {
         } else if (value instanceof ShadeExecution e) {
             hash(digest, new Object[] { e.id(), e.attached(), e.classifier(), e.includeArtifacts(), e.filters(),
                     e.mainClass() });
+        } else if (value instanceof JarExecution e) {
+            hash(digest, new Object[] { e.id(), e.classifier(), e.classesDirectory(), e.includes(), e.excludes(),
+                    e.skipIfEmpty() });
         } else if (value instanceof ShadeFilter f) {
             hash(digest, new Object[] { f.artifact(), f.excludes() });
         } else if (value instanceof SourceGenerator g) {

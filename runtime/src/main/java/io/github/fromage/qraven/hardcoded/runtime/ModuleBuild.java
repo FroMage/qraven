@@ -21,6 +21,8 @@ public abstract class ModuleBuild {
     public record ShadeExecution(String id, boolean attached, String classifier,
             List<String> includeArtifacts, List<ShadeFilter> filters, String mainClass) {}
     public record ShadeFilter(String artifact, List<String> excludes) {}
+    public record JarExecution(String id, String classifier, String classesDirectory,
+            List<String> includes, List<String> excludes, boolean skipIfEmpty) {}
 
     private static final String HOME = System.getProperty("user.home");
 
@@ -183,6 +185,8 @@ public abstract class ModuleBuild {
     public abstract String pluginName();
     public abstract String pluginDescription();
     public List<ShadeExecution> shadeExecutions() { return List.of(); }
+    /** Extra maven-jar-plugin:jar executions with a classifier. */
+    public List<JarExecution> jarExecutions() { return List.of(); }
     /** exec-maven-plugin:java executions bound to generate-sources. */
     public List<SourceGenerator> sourceGenerators() { return List.of(); }
     /** Classpath of the source generators' plugin dependencies. */
@@ -639,6 +643,10 @@ public abstract class ModuleBuild {
                         new BuildRuntime.MavenDescriptor(groupId(), artifactId(), version(), baseDir().resolve("pom.xml")));
                 recordPhase("jar", t);
 
+                for (JarExecution jar : jarExecutions()) {
+                    executeClassifierJar(jar);
+                }
+
                 List<ShadeExecution> shadeExecs = shadeExecutions();
                 if (!shadeExecs.isEmpty()) {
                     if (progress != null) progress.phaseChanged(threadIdx, artifactId(), "shade", 0);
@@ -660,6 +668,13 @@ public abstract class ModuleBuild {
                             runtime.installClassified(classifiedJar, groupId(), artifactId(),
                                     version(), shade.classifier());
                         }
+                    }
+                }
+                for (JarExecution jar : jarExecutions()) {
+                    Path classifiedJar = classifierJarFile(jar);
+                    if (Files.exists(classifiedJar)) {
+                        runtime.installClassified(classifiedJar, groupId(), artifactId(),
+                                version(), jar.classifier());
                     }
                 }
                 recordPhase("install", t);
@@ -1282,6 +1297,20 @@ public abstract class ModuleBuild {
             }
         }
 
+        for (JarExecution jar : jarExecutions()) {
+            Path input = classifierJarInput(jar);
+            Path installed = installedArtifactPath().resolveSibling(
+                    artifactId() + "-" + version() + "-" + jar.classifier() + ".jar");
+            if (Files.exists(classifierJarFile(jar)) && !Files.exists(installed)) {
+                System.err.println("[incremental] [" + artifactId() + "] not up-to-date: " + jar.classifier() + " jar not installed");
+                return false;
+            }
+            if (newestMtime(input) > artifactMtime) {
+                System.err.println("[incremental] [" + artifactId() + "] not up-to-date: " + jar.classifier() + " jar inputs newer");
+                return false;
+            }
+        }
+
         long newestInput = newestMtime(sourceDir());
         if (newestInput > artifactMtime) {
             System.err.println("[incremental] [" + artifactId() + "] not up-to-date: sources newer than artifact");
@@ -1381,6 +1410,9 @@ public abstract class ModuleBuild {
         if (!buildDataUnchanged(false)) return "build data changed or not recorded";
         try {
             long artifactMtime = Files.getLastModifiedTime(installedArtifact).toMillis();
+            for (JarExecution jar : jarExecutions()) {
+                if (newestMtime(classifierJarInput(jar)) > artifactMtime) return jar.classifier() + " jar inputs newer";
+            }
             if (newestMtime(sourceDir()) > artifactMtime) return "sources newer";
             if (hasKotlinSources() && newestMtime(kotlinSourceDir()) > artifactMtime) return "kotlin sources newer";
             if (hasTestJavaSources() && newestMtime(testSourceDir()) > artifactMtime) return "test sources newer";
@@ -1525,6 +1557,39 @@ public abstract class ModuleBuild {
             return value != null && !"false".equalsIgnoreCase(value);
         }
         return "true".equalsIgnoreCase(expression);
+    }
+
+    private Path classifierJarFile(JarExecution jar) {
+        return targetDir().resolve(artifactId() + "-" + version() + "-" + jar.classifier() + ".jar");
+    }
+
+    private Path classifierJarInput(JarExecution jar) {
+        return Path.of(expandProjectPaths(jar.classesDirectory()));
+    }
+
+    /** maven-jar-plugin:jar with a classifier: packages the selected files of classesDirectory as an attached jar. */
+    private void executeClassifierJar(JarExecution jar) throws IOException {
+        Path outputJar = classifierJarFile(jar);
+        Files.deleteIfExists(outputJar);
+        Path input = classifierJarInput(jar);
+        // select the files in a staging directory, which the regular jar creation then packages
+        Path staging = targetDir().resolve("qraven-jar-" + jar.id());
+        runtime.clean(staging);
+        runtime.copyResources(input, staging, jar.includes(), jar.excludes());
+        boolean empty = true;
+        if (Files.isDirectory(staging)) {
+            try (var files = Files.walk(staging)) {
+                empty = files.noneMatch(Files::isRegularFile);
+            }
+        }
+        if (empty && jar.skipIfEmpty()) {
+            runtime.clean(staging);
+            return;
+        }
+        Files.createDirectories(staging);
+        runtime.createJar(staging, outputJar, manifestEntries(),
+                new BuildRuntime.MavenDescriptor(groupId(), artifactId(), version(), pomFile()));
+        runtime.clean(staging);
     }
 
     private void executeShade(ShadeExecution shade, List<String> fullClasspath) throws IOException {
