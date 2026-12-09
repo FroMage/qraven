@@ -429,6 +429,13 @@ public abstract class ModuleBuild {
                 long prePhaseStart = System.currentTimeMillis();
                 if (!incremental) {
                     runtime.clean(targetDir());
+                } else {
+                    // everything in there is regenerated below: what is left of a deleted or renamed source
+                    // would otherwise stay in the jar and on the classpath of the modules depending on this one
+                    runtime.clean(classesDir());
+                    if (!evaluateSkip("${maven.test.skip}")) {
+                        runtime.clean(testClassesDir());
+                    }
                 }
                 long cleanElapsed = System.currentTimeMillis() - prePhaseStart;
 
