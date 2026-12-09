@@ -432,9 +432,13 @@ public abstract class ModuleBuild {
                 } else {
                     // everything in there is regenerated below: what is left of a deleted or renamed source
                     // would otherwise stay in the jar and on the classpath of the modules depending on this one
+                    // (the generated sources too: they are compiled with the others, so the output of
+                    // a deleted .proto or .g4 would be compiled again)
                     runtime.clean(classesDir());
+                    runtime.clean(targetDir().resolve("generated-sources"));
                     if (!evaluateSkip("${maven.test.skip}")) {
                         runtime.clean(testClassesDir());
+                        runtime.clean(targetDir().resolve("generated-test-sources"));
                     }
                 }
                 long cleanElapsed = System.currentTimeMillis() - prePhaseStart;
@@ -1422,6 +1426,12 @@ public abstract class ModuleBuild {
             }
             if (newestMtime(sourceDir()) > artifactMtime) return "sources newer";
             if (hasKotlinSources() && newestMtime(kotlinSourceDir()) > artifactMtime) return "kotlin sources newer";
+            Path base = runtime.getProjectRoot().resolve(baseDir());
+            for (String[] rd : resourceDirs()) {
+                if (newestMtime(base.resolve(rd[0])) > artifactMtime) return "resources newer in " + rd[0];
+            }
+            if (hasProtobufSources() && newestMtime(protoSourceDir()) > artifactMtime) return "protobuf sources newer";
+            if (hasAntlrSources() && newestMtime(antlrSourceDir()) > artifactMtime) return "antlr sources newer";
             if (hasTestJavaSources() && newestMtime(testSourceDir()) > artifactMtime) return "test sources newer";
             if (hasTestKotlinSources() && newestMtime(testKotlinSourceDir()) > artifactMtime) return "test kotlin sources newer";
             if (hasTestProtobufSources() && newestMtime(testProtoSourceDir()) > artifactMtime) return "test protobuf sources newer";
