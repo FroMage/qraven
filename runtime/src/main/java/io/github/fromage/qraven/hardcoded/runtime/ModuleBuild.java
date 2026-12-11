@@ -169,6 +169,7 @@ public abstract class ModuleBuild {
     public abstract boolean hasGenerateCodeGoal();
     public abstract boolean hasCodeGenProviders();
     public abstract boolean hasSisuPlugin();
+    public abstract boolean hasModuleServicesPlugin();
     public abstract String generateCodeSkipWhen();
     public abstract Map<String, String> quarkusBuildProperties();
     public abstract List<String> deploymentClasspath();
@@ -628,6 +629,12 @@ public abstract class ModuleBuild {
                     t = System.currentTimeMillis();
                     runtime.generateJandexIndex(classesDir());
                     recordPhase("jandex", t);
+                }
+
+                if (hasModuleServicesPlugin()) {
+                    t = System.currentTimeMillis();
+                    ModuleServices.generate(sourceDir(), classesDir());
+                    recordPhase("module-services", t);
                 }
 
                 if (hasSisuPlugin()) {

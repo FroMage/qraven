@@ -475,6 +475,24 @@ public class BuildRuntime {
             options.add(String.join(File.pathSeparator, classpath));
         }
 
+        // Like maven-compiler-plugin: the source roots are on -sourcepath (annotation processors such as
+        // Quarkus' look up the sources of a class through it to tell local classes from library ones),
+        // debug info is on by default, and sources are UTF-8 unless the arguments say otherwise.
+        List<String> sourceRoots = new ArrayList<>();
+        sourceRoots.add(sourceDir.toString());
+        for (Path extra : extraSourceDirs) {
+            if (Files.isDirectory(extra)) sourceRoots.add(extra.toString());
+        }
+        options.add("-sourcepath");
+        options.add(String.join(File.pathSeparator, sourceRoots));
+        if (compilerArgs.stream().noneMatch(a -> a.equals("-g") || a.startsWith("-g:"))) {
+            options.add("-g");
+        }
+        if (!compilerArgs.contains("-encoding")) {
+            options.add("-encoding");
+            options.add("UTF-8");
+        }
+
         if (!annotationProcessorPaths.isEmpty()) {
             if (generatedSourcesDir != null) {
                 try {

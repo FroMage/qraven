@@ -872,6 +872,7 @@ public class PomParser {
         extractFilterProperties(model, info);
         detectJandexPlugin(model, info);
         detectSisuPlugin(model, info);
+        detectModuleServicesPlugin(model, info);
         detectProtobufPlugin(model, baseDir, info);
         detectAntlrPlugin(model, baseDir, info);
         detectKotlinPlugin(model, info);
@@ -942,6 +943,17 @@ public class PomParser {
         for (Plugin plugin : model.getBuild().getPlugins()) {
             if ("jandex-maven-plugin".equals(plugin.getArtifactId())) {
                 info.setNeedsJandexIndex(true);
+                return;
+            }
+        }
+    }
+
+    /** io.github.dmlloyd.maven:module-services-plugin generates META-INF/services from module-info.java. */
+    private void detectModuleServicesPlugin(Model model, ModuleInfo info) {
+        if (model.getBuild() == null) return;
+        for (Plugin plugin : model.getBuild().getPlugins()) {
+            if ("module-services-plugin".equals(plugin.getArtifactId())) {
+                info.setHasModuleServicesPlugin(true);
                 return;
             }
         }

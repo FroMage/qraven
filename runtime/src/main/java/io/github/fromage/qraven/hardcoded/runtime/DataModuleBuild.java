@@ -86,6 +86,7 @@ public final class DataModuleBuild extends ModuleBuild {
     private final boolean hasGenerateCodeTestsGoal;
     private final boolean hasCodeGenProviders;
     private final boolean hasSisuPlugin;
+    private final boolean hasModuleServicesPlugin;
     private final String generateCodeSkipWhen;
     private final Map<String, String> quarkusBuildProperties;
     private final List<String> deploymentClasspath;
@@ -193,6 +194,7 @@ public final class DataModuleBuild extends ModuleBuild {
         hasGenerateCodeTestsGoal = m.isHasGenerateCodeTestsGoal();
         hasCodeGenProviders = m.isHasCodeGenProviders();
         hasSisuPlugin = m.isHasSisuPlugin();
+        hasModuleServicesPlugin = m.isHasModuleServicesPlugin();
         generateCodeSkipWhen = m.getGenerateCodeSkipWhen();
         quarkusBuildProperties = copy(m.getQuarkusBuildProperties());
         deploymentClasspath = portable(m.getDeploymentClasspath());
@@ -317,6 +319,7 @@ public final class DataModuleBuild extends ModuleBuild {
     @Override public boolean hasGenerateCodeTestsGoal() { return hasGenerateCodeTestsGoal; }
     @Override public boolean hasCodeGenProviders() { return hasCodeGenProviders; }
     @Override public boolean hasSisuPlugin() { return hasSisuPlugin; }
+    @Override public boolean hasModuleServicesPlugin() { return hasModuleServicesPlugin; }
     @Override public String generateCodeSkipWhen() { return generateCodeSkipWhen; }
     @Override public Map<String, String> quarkusBuildProperties() { return quarkusBuildProperties; }
     @Override public List<String> deploymentClasspath() { return deploymentClasspath; }
@@ -375,7 +378,7 @@ public final class DataModuleBuild extends ModuleBuild {
                 extensionConditionalDependencies, extensionConditionalDevDependencies, extensionDependencyCondition,
                 extensionProvidesCapabilities, extensionRequiresCapabilities, hasQuarkusBuildPlugin,
                 quarkusBuildSkipWhen, hasGenerateCodeGoal, hasGenerateCodeTestsGoal, hasCodeGenProviders,
-                hasSisuPlugin, generateCodeSkipWhen, quarkusBuildProperties, deploymentClasspath,
+                hasSisuPlugin, hasModuleServicesPlugin, generateCodeSkipWhen, quarkusBuildProperties, deploymentClasspath,
                 runtimeExtensionArtifacts, extensionDevProperties, protocVersion, grpcVersion, quarkusGrpcVersion, protobufProtocVersion, protobufGrpcPluginVersion,
                 allReactorExtensionDeployments, pluginName, pluginDescription, kotlinCompilerPlugins,
                 kotlinPluginOptions, kotlinVersion, kotlinLanguageVersion, kotlinApiVersion, shadeExecutions, jarExecutions, sourceGenerators, generatorClasspath, addedSourceDirs

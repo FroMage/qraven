@@ -81,6 +81,7 @@ public class ModuleInfo {
     private boolean apCacheable;
     private boolean hasCodeGenProviders;
     private boolean hasSisuPlugin;
+    private boolean hasModuleServicesPlugin;
     private String protocVersion;
     private String grpcVersion;
     private String quarkusGrpcVersion;
@@ -352,6 +353,8 @@ public class ModuleInfo {
     public void setHasCodeGenProviders(boolean hasCodeGenProviders) { this.hasCodeGenProviders = hasCodeGenProviders; }
     public boolean isHasSisuPlugin() { return hasSisuPlugin; }
     public void setHasSisuPlugin(boolean hasSisuPlugin) { this.hasSisuPlugin = hasSisuPlugin; }
+    public boolean isHasModuleServicesPlugin() { return hasModuleServicesPlugin; }
+    public void setHasModuleServicesPlugin(boolean v) { this.hasModuleServicesPlugin = v; }
 
     public String getProtocVersion() { return protocVersion; }
     public void setProtocVersion(String protocVersion) { this.protocVersion = protocVersion; }

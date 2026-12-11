@@ -142,6 +142,7 @@ class StubModuleBuild extends ModuleBuild {
     @Override public boolean hasGenerateCodeGoal() { return false; }
     @Override public boolean hasCodeGenProviders() { return false; }
     @Override public boolean hasSisuPlugin() { return false; }
+    @Override public boolean hasModuleServicesPlugin() { return false; }
     @Override public String generateCodeSkipWhen() { return null; }
     @Override public Map<String, String> quarkusBuildProperties() { return Map.of(); }
     @Override public List<String> deploymentClasspath() { return deploymentClasspath; }
