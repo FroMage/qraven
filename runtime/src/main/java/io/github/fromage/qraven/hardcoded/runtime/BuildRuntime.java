@@ -483,8 +483,12 @@ public class BuildRuntime {
         for (Path extra : extraSourceDirs) {
             if (Files.isDirectory(extra)) sourceRoots.add(extra.toString());
         }
-        options.add("-sourcepath");
-        options.add(String.join(File.pathSeparator, sourceRoots));
+        // (Not for a module with a module-info.java: javac would pick it up from the source path and compile
+        // in module mode, which needs a module path that qraven doesn't set up.)
+        if (!annotationProcessorPaths.isEmpty() && !Files.exists(sourceDir.resolve("module-info.java"))) {
+            options.add("-sourcepath");
+            options.add(String.join(File.pathSeparator, sourceRoots));
+        }
         if (compilerArgs.stream().noneMatch(a -> a.equals("-g") || a.startsWith("-g:"))) {
             options.add("-g");
         }
