@@ -82,6 +82,8 @@ public class ModuleInfo {
     private boolean hasCodeGenProviders;
     private boolean hasSisuPlugin;
     private boolean hasModuleServicesPlugin;
+    private boolean hasTestJarGoal;
+    private List<CopyResources> copyResources = new ArrayList<>();
     private String protocVersion;
     private String grpcVersion;
     private String quarkusGrpcVersion;
@@ -116,6 +118,9 @@ public class ModuleInfo {
     private List<String> testAnnotationProcessorPaths = new ArrayList<>();
     private List<String> declaredTestAnnotationProcessorPaths = new ArrayList<>();
     private boolean testApCacheable;
+
+    /** A maven-resources-plugin:copy-resources execution: copies the resources into outputDirectory. */
+    public record CopyResources(String id, String outputDirectory, List<ResourceDir> resources) {}
 
     public record ResourceDir(String directory, boolean filtering, String targetPath,
             List<String> includes, List<String> excludes) {
@@ -353,6 +358,10 @@ public class ModuleInfo {
     public void setHasCodeGenProviders(boolean hasCodeGenProviders) { this.hasCodeGenProviders = hasCodeGenProviders; }
     public boolean isHasSisuPlugin() { return hasSisuPlugin; }
     public void setHasSisuPlugin(boolean hasSisuPlugin) { this.hasSisuPlugin = hasSisuPlugin; }
+    public List<CopyResources> getCopyResources() { return copyResources; }
+    public void setCopyResources(List<CopyResources> copyResources) { this.copyResources = copyResources; }
+    public boolean isHasTestJarGoal() { return hasTestJarGoal; }
+    public void setHasTestJarGoal(boolean v) { this.hasTestJarGoal = v; }
     public boolean isHasModuleServicesPlugin() { return hasModuleServicesPlugin; }
     public void setHasModuleServicesPlugin(boolean v) { this.hasModuleServicesPlugin = v; }
 

@@ -87,6 +87,8 @@ public final class DataModuleBuild extends ModuleBuild {
     private final boolean hasCodeGenProviders;
     private final boolean hasSisuPlugin;
     private final boolean hasModuleServicesPlugin;
+    private final boolean hasTestJarGoal;
+    private final String[][][] copyResources;
     private final String generateCodeSkipWhen;
     private final Map<String, String> quarkusBuildProperties;
     private final List<String> deploymentClasspath;
@@ -195,6 +197,20 @@ public final class DataModuleBuild extends ModuleBuild {
         hasCodeGenProviders = m.isHasCodeGenProviders();
         hasSisuPlugin = m.isHasSisuPlugin();
         hasModuleServicesPlugin = m.isHasModuleServicesPlugin();
+        hasTestJarGoal = m.isHasTestJarGoal();
+        copyResources = new String[m.getCopyResources().size()][][];
+        for (int i = 0; i < copyResources.length; i++) {
+            ModuleInfo.CopyResources c = m.getCopyResources().get(i);
+            // the first row is the execution (id, outputDirectory), then one row per resource like resourceDirs
+            String[][] rows = new String[c.resources().size() + 1][];
+            rows[0] = new String[] { c.id(), c.outputDirectory() };
+            for (int j = 0; j < c.resources().size(); j++) {
+                ModuleInfo.ResourceDir rd = c.resources().get(j);
+                rows[j + 1] = new String[] { rd.directory(), String.valueOf(rd.filtering()), rd.targetPath(),
+                        String.join("\n", rd.includes()), String.join("\n", rd.excludes()) };
+            }
+            copyResources[i] = rows;
+        }
         generateCodeSkipWhen = m.getGenerateCodeSkipWhen();
         quarkusBuildProperties = copy(m.getQuarkusBuildProperties());
         deploymentClasspath = portable(m.getDeploymentClasspath());
@@ -319,6 +335,8 @@ public final class DataModuleBuild extends ModuleBuild {
     @Override public boolean hasGenerateCodeTestsGoal() { return hasGenerateCodeTestsGoal; }
     @Override public boolean hasCodeGenProviders() { return hasCodeGenProviders; }
     @Override public boolean hasSisuPlugin() { return hasSisuPlugin; }
+    @Override public String[][][] copyResourcesExecutions() { return copyResources; }
+    @Override public boolean hasTestJarGoal() { return hasTestJarGoal; }
     @Override public boolean hasModuleServicesPlugin() { return hasModuleServicesPlugin; }
     @Override public String generateCodeSkipWhen() { return generateCodeSkipWhen; }
     @Override public Map<String, String> quarkusBuildProperties() { return quarkusBuildProperties; }
@@ -378,7 +396,7 @@ public final class DataModuleBuild extends ModuleBuild {
                 extensionConditionalDependencies, extensionConditionalDevDependencies, extensionDependencyCondition,
                 extensionProvidesCapabilities, extensionRequiresCapabilities, hasQuarkusBuildPlugin,
                 quarkusBuildSkipWhen, hasGenerateCodeGoal, hasGenerateCodeTestsGoal, hasCodeGenProviders,
-                hasSisuPlugin, hasModuleServicesPlugin, generateCodeSkipWhen, quarkusBuildProperties, deploymentClasspath,
+                hasSisuPlugin, hasModuleServicesPlugin, hasTestJarGoal, copyResources, generateCodeSkipWhen, quarkusBuildProperties, deploymentClasspath,
                 runtimeExtensionArtifacts, extensionDevProperties, protocVersion, grpcVersion, quarkusGrpcVersion, protobufProtocVersion, protobufGrpcPluginVersion,
                 allReactorExtensionDeployments, pluginName, pluginDescription, kotlinCompilerPlugins,
                 kotlinPluginOptions, kotlinVersion, kotlinLanguageVersion, kotlinApiVersion, shadeExecutions, jarExecutions, sourceGenerators, generatorClasspath, addedSourceDirs

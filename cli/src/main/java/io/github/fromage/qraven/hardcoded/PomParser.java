@@ -869,10 +869,12 @@ public class PomParser {
         info.setHasTestKotlinSources(Files.isDirectory(testKotlinSrcMain) && hasKotlinFiles(testKotlinSrcMain));
 
         extractResourceDirs(model, baseDir, info);
+        detectCopyResources(model, baseDir, info);
         extractFilterProperties(model, info);
         detectJandexPlugin(model, info);
         detectSisuPlugin(model, info);
         detectModuleServicesPlugin(model, info);
+        detectTestJarGoal(model, info);
         detectProtobufPlugin(model, baseDir, info);
         detectAntlrPlugin(model, baseDir, info);
         detectKotlinPlugin(model, info);
@@ -917,8 +919,65 @@ public class PomParser {
         info.setResourceDirs(resourceDirs);
     }
 
+    /**
+     * maven-resources-plugin:copy-resources executions copy resources anywhere, such as into target/classes
+     * (the wrapper scripts that a codestart module packages). They are run right after the regular resources.
+     */
+    private void detectCopyResources(Model model, Path baseDir, ModuleInfo info) {
+        if (model.getBuild() == null) return;
+        List<ModuleInfo.CopyResources> executions = new ArrayList<>();
+        for (Plugin plugin : model.getBuild().getPlugins()) {
+            if (!"maven-resources-plugin".equals(plugin.getArtifactId())) continue;
+            Xpp3Dom pluginConfig = (Xpp3Dom) plugin.getConfiguration();
+            for (PluginExecution exec : plugin.getExecutions()) {
+                if (!exec.getGoals().contains("copy-resources")) continue;
+                Xpp3Dom execConfig = (Xpp3Dom) exec.getConfiguration();
+                String outputDirectory = extractConfigValue("outputDirectory", execConfig, pluginConfig);
+                Xpp3Dom resourcesNode = execConfig != null ? execConfig.getChild("resources") : null;
+                if (resourcesNode == null && pluginConfig != null) resourcesNode = pluginConfig.getChild("resources");
+                if (outputDirectory == null || resourcesNode == null) continue;
+                List<ModuleInfo.ResourceDir> resources = new ArrayList<>();
+                for (Xpp3Dom r : resourcesNode.getChildren("resource")) {
+                    Xpp3Dom dir = r.getChild("directory");
+                    if (dir == null || dir.getValue() == null || dir.getValue().isBlank()) continue;
+                    Xpp3Dom filtering = r.getChild("filtering");
+                    Xpp3Dom targetPath = r.getChild("targetPath");
+                    resources.add(new ModuleInfo.ResourceDir(projectRelativePath(dir.getValue().trim(), baseDir),
+                            filtering != null && "true".equals(filtering.getValue() == null ? null : filtering.getValue().trim()),
+                            targetPath != null ? targetPath.getValue() : null,
+                            childValues(r.getChild("includes")), childValues(r.getChild("excludes"))));
+                }
+                executions.add(new ModuleInfo.CopyResources(exec.getId(), projectRelativePath(outputDirectory.trim(), baseDir),
+                        resources));
+            }
+        }
+        info.setCopyResources(executions);
+    }
+
+    private static List<String> childValues(Xpp3Dom node) {
+        List<String> values = new ArrayList<>();
+        if (node != null) {
+            for (Xpp3Dom child : node.getChildren()) {
+                if (child.getValue() != null && !child.getValue().isBlank()) values.add(child.getValue().trim());
+            }
+        }
+        return values;
+    }
+
+    /** An absolute path of the effective model, as a placeholder-based one relative to the module. */
+    private static String projectRelativePath(String value, Path baseDir) {
+        String portable = portablePath(value, baseDir);
+        if (portable.startsWith("/")) {
+            Path base = baseDir.toAbsolutePath().normalize();
+            return "${project.basedir}/" + base.relativize(Path.of(portable).normalize());
+        }
+        return portable;
+    }
+
     private void extractFilterProperties(Model model, ModuleInfo info) {
-        boolean hasFiltering = info.getResourceDirs().stream().anyMatch(ModuleInfo.ResourceDir::filtering);
+        boolean hasFiltering = info.getResourceDirs().stream().anyMatch(ModuleInfo.ResourceDir::filtering)
+                || info.getCopyResources().stream().flatMap(c -> c.resources().stream())
+                        .anyMatch(ModuleInfo.ResourceDir::filtering);
         if (!hasFiltering) return;
 
         Map<String, String> props = new LinkedHashMap<>();
@@ -955,6 +1014,20 @@ public class PomParser {
             if ("module-services-plugin".equals(plugin.getArtifactId())) {
                 info.setHasModuleServicesPlugin(true);
                 return;
+            }
+        }
+    }
+
+    /** maven-jar-plugin:test-jar attaches the test classes as the {@code tests} jar, which other builds depend on. */
+    private void detectTestJarGoal(Model model, ModuleInfo info) {
+        if (model.getBuild() == null) return;
+        for (Plugin plugin : model.getBuild().getPlugins()) {
+            if (!"maven-jar-plugin".equals(plugin.getArtifactId())) continue;
+            for (PluginExecution exec : plugin.getExecutions()) {
+                if (exec.getGoals().contains("test-jar")) {
+                    info.setHasTestJarGoal(true);
+                    return;
+                }
             }
         }
     }

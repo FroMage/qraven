@@ -170,6 +170,10 @@ public abstract class ModuleBuild {
     public abstract boolean hasCodeGenProviders();
     public abstract boolean hasSisuPlugin();
     public abstract boolean hasModuleServicesPlugin();
+    /** maven-jar-plugin:test-jar is bound: the test classes are packaged and installed as the tests jar. */
+    public boolean hasTestJarGoal() { return false; }
+    /** maven-resources-plugin:copy-resources executions: rows of {id, outputDirectory}, then one per resource. */
+    public String[][][] copyResourcesExecutions() { return new String[0][][]; }
     public abstract String generateCodeSkipWhen();
     public abstract Map<String, String> quarkusBuildProperties();
     public abstract List<String> deploymentClasspath();
@@ -951,6 +955,16 @@ public abstract class ModuleBuild {
                     testExtraDirs.toArray(new Path[0]));
             recordPhase(testCompilePhase, t);
         }
+
+        if (hasTestJarGoal() && Files.isDirectory(testClassesDir())) {
+            if (progress != null) progress.phaseChanged(threadIdx, artifactId(), "test-jar", 0);
+            t = System.currentTimeMillis();
+            Path testsJar = targetDir().resolve(artifactId() + "-" + version() + "-tests.jar");
+            runtime.createJar(testClassesDir(), testsJar, manifestEntries(),
+                    new BuildRuntime.MavenDescriptor(groupId(), artifactId(), version(), pomFile()));
+            runtime.installClassified(testsJar, groupId(), artifactId(), version(), "tests");
+            recordPhase("test-jar", t);
+        }
     }
 
     private List<String> kotlinLanguageArgs() {
@@ -1137,6 +1151,21 @@ public abstract class ModuleBuild {
                 runtime.copyResourcesFiltered(dir, outputDir, filteringProperties(), includes, excludes);
             } else {
                 runtime.copyResources(dir, outputDir, includes, excludes);
+            }
+        }
+        for (String[][] execution : copyResourcesExecutions()) {
+            Path executionOutput = Path.of(expandProjectPaths(execution[0][1])).normalize();
+            for (int i = 1; i < execution.length; i++) {
+                String[] rd = execution[i];
+                Path dir = Path.of(expandProjectPaths(rd[0])).normalize();
+                Path outputDir = rd.length > 2 && rd[2] != null ? executionOutput.resolve(rd[2]) : executionOutput;
+                List<String> includes = patterns(rd, 3);
+                List<String> excludes = patterns(rd, 4);
+                if ("true".equals(rd[1])) {
+                    runtime.copyResourcesFiltered(dir, outputDir, filteringProperties(), includes, excludes);
+                } else {
+                    runtime.copyResources(dir, outputDir, includes, excludes);
+                }
             }
         }
     }
