@@ -487,8 +487,8 @@ public class BuildRuntime {
                 k -> compiler.getStandardFileManager(null, null, null));
 
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
-        Iterable<? extends JavaFileObject> compilationUnits =
-                fileManager.getJavaFileObjectsFromPaths(sourceFiles);
+        Iterable<? extends JavaFileObject> compilationUnits = fileManager.getJavaFileObjectsFromPaths(
+                sourceFiles.stream().map(p -> p.toAbsolutePath().normalize()).toList());
 
         List<String> options = new ArrayList<>();
         options.add("-d");
@@ -511,14 +511,13 @@ public class BuildRuntime {
         // Quarkus' look up the sources of a class through it to tell local classes from library ones),
         // debug info is on by default, and sources are UTF-8 unless the arguments say otherwise.
         List<String> sourceRoots = new ArrayList<>();
-        sourceRoots.add(sourceDir.toString());
+        // absolute, like Maven's: javac compares them with the source files in module mode
+        sourceRoots.add(sourceDir.toAbsolutePath().normalize().toString());
         for (Path extra : extraSourceDirs) {
-            if (Files.isDirectory(extra)) sourceRoots.add(extra.toString());
+            if (Files.isDirectory(extra)) sourceRoots.add(extra.toAbsolutePath().normalize().toString());
         }
-        if (!annotationProcessorPaths.isEmpty() && (modular || !Files.exists(sourceDir.resolve("module-info.java")))) {
-            options.add("-sourcepath");
-            options.add(String.join(File.pathSeparator, sourceRoots));
-        }
+        options.add("-sourcepath");
+        options.add(String.join(File.pathSeparator, sourceRoots));
         if (compilerArgs.stream().noneMatch(a -> a.equals("-g") || a.startsWith("-g:"))) {
             options.add("-g");
         }
@@ -605,7 +604,8 @@ public class BuildRuntime {
             taskFileManager = fileManager;
         }
 
-        // the file manager is shared by compilations of the thread: don't keep the module path of a previous one
+        // the file manager is shared by the compilations of the thread: don't keep the module path of a previous one
+        // (the source path is always given, so that it isn't kept either)
         try {
             fileManager.setLocation(StandardLocation.MODULE_PATH, null);
         } catch (IOException | UnsupportedOperationException e) {

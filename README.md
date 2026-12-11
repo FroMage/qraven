@@ -421,7 +421,7 @@ See `BENCHMARKS.txt` for detailed measurements and optimization notes.
 Qraven replicates the behavior of the following Maven plugins during build:
 
 ### Compilation
-- **maven-compiler-plugin** -- Compiles Java sources using the `javax.tools.JavaCompiler` API (no external javac process). Supports `-parameters`, `--release`, `-source`/`-target`, `<compilerArgs>`, and annotation processor paths (`<annotationProcessorPaths>`). Reads configuration from both plugin-level and execution-level blocks. Merges compiler args from `<pluginManagement>` and `<build>/<plugins>` sections, including the `<parameters>true</parameters>` shorthand.
+- **maven-compiler-plugin** -- Compiles Java sources using the `javax.tools.JavaCompiler` API (no external javac process). Supports `-parameters`, `--release`, `-source`/`-target`, `<compilerArgs>`, and annotation processor paths (`<annotationProcessorPaths>`). Reads configuration from both plugin-level and execution-level blocks. Merges compiler args from `<pluginManagement>` and `<build>/<plugins>` sections, including the `<parameters>true</parameters>` shorthand. Passes `-sourcepath`, `-g` and `-encoding` like Maven does. A module with a `module-info.java` is compiled in module mode, like Maven: the modules it requires (transitively) go on `--module-path`, the other dependencies on the class path, with `--module-version`.
 - **kotlin-maven-plugin** -- Compiles Kotlin sources using the embedded K2 JVM compiler. Supports mixed Java+Kotlin projects (Kotlin compiled first, then Java with Kotlin classes on the classpath). Generated sources from code generation and protobuf are passed as additional Java source roots.
 - **protobuf-maven-plugin** -- Compiles `.proto` files using the `protoc` binary from `~/.m2/repository`. Supports gRPC (`protoc-gen-grpc-java`) and Quarkus Mutiny gRPC (`quarkus-grpc-protoc-plugin`) code generation plugins. The Quarkus protoc plugin is resolved from both the deployment classpath and reactor dependencies.
 - **antlr4-maven-plugin** -- Compiles ANTLR4 `.g4` grammar files to Java sources using the `antlr4` tool jar. Supports visitor generation via `<visitor>true</visitor>` configuration.
@@ -433,13 +433,14 @@ Qraven replicates the behavior of the following Maven plugins during build:
 - **build-helper-maven-plugin:add-source** -- Adds the configured directories as source roots of the compilation (and of the Kotlin compilation, for Kotlin modules).
 
 ### Resource handling
-- **maven-resources-plugin** -- Copies `src/main/resources` to `target/classes` with optional Maven-style property filtering: both default delimiters, `${property}` and `@property@`, are substituted from the pom's `project.*` values and properties, plus `maven.build.timestamp` (UTC, same value for the whole build, format from `maven.build.timestamp.format`). Unknown placeholders are left as they are. Binary file extensions are detected and copied without filtering. Supports `<targetPath>` for placing resources under a specific prefix in the output, and Ant-style `<includes>`/`<excludes>` on each `<resource>`.
+- **maven-resources-plugin** -- Copies `src/main/resources` to `target/classes` with optional Maven-style property filtering: both default delimiters, `${property}` and `@property@`, are substituted from the pom's `project.*` values and properties, plus `maven.build.timestamp` (UTC, same value for the whole build, format from `maven.build.timestamp.format`). Unknown placeholders are left as they are. Binary file extensions are detected and copied without filtering. Supports `<targetPath>` for placing resources under a specific prefix in the output, and Ant-style `<includes>`/`<excludes>` on each `<resource>`. Also runs `copy-resources` executions (resources copied to their `<outputDirectory>`, with the same filtering and patterns).
 
 ### Indexing
 - **jandex-maven-plugin** (SmallRye Jandex / `org.jboss.jandex:jandex-maven-plugin`) -- Generates `META-INF/jandex.idx` from compiled classes.
 
 ### Packaging
-- **maven-jar-plugin** -- Creates JAR files with manifest entries from `<archive>/<manifestEntries>` configuration. Empty modules (no sources or resources) produce valid empty JARs, matching Maven behavior.
+- **maven-jar-plugin** -- Creates JAR files with manifest entries from `<archive>/<manifestEntries>` configuration. Empty modules (no sources or resources) produce valid empty JARs, matching Maven behavior. Builds and installs the `tests` jar of the `test-jar` goal from the test classes.
+- **module-services-plugin:generate** -- Writes `META-INF/services/*` from the `provides` of the compiled `module-info.class`, like the plugin: binary class names, its header comment, and its `excludeServices`, `skip`, `classesDirectory` and `outputDirectory` settings.
 - **maven-install-plugin** -- Installs JARs and POMs to `~/.m2/repository`.
 
 ### Dependency handling
