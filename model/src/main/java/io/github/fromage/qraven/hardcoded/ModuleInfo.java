@@ -81,7 +81,7 @@ public class ModuleInfo {
     private boolean apCacheable;
     private boolean hasCodeGenProviders;
     private boolean hasSisuPlugin;
-    private boolean hasModuleServicesPlugin;
+    private List<ModuleServicesExecution> moduleServices = new ArrayList<>();
     private boolean hasTestJarGoal;
     private List<CopyResources> copyResources = new ArrayList<>();
     private String protocVersion;
@@ -118,6 +118,13 @@ public class ModuleInfo {
     private List<String> testAnnotationProcessorPaths = new ArrayList<>();
     private List<String> declaredTestAnnotationProcessorPaths = new ArrayList<>();
     private boolean testApCacheable;
+
+    /**
+     * A module-services-plugin:generate execution, which writes META-INF/services files from the module-info.class
+     * in classesDirectory (null: target/classes) into outputDirectory (null: target/classes).
+     */
+    public record ModuleServicesExecution(String id, String classesDirectory, String outputDirectory,
+            List<String> excludeServices, String skip) {}
 
     /** A maven-resources-plugin:copy-resources execution: copies the resources into outputDirectory. */
     public record CopyResources(String id, String outputDirectory, List<ResourceDir> resources) {}
@@ -362,8 +369,8 @@ public class ModuleInfo {
     public void setCopyResources(List<CopyResources> copyResources) { this.copyResources = copyResources; }
     public boolean isHasTestJarGoal() { return hasTestJarGoal; }
     public void setHasTestJarGoal(boolean v) { this.hasTestJarGoal = v; }
-    public boolean isHasModuleServicesPlugin() { return hasModuleServicesPlugin; }
-    public void setHasModuleServicesPlugin(boolean v) { this.hasModuleServicesPlugin = v; }
+    public List<ModuleServicesExecution> getModuleServices() { return moduleServices; }
+    public void setModuleServices(List<ModuleServicesExecution> moduleServices) { this.moduleServices = moduleServices; }
 
     public String getProtocVersion() { return protocVersion; }
     public void setProtocVersion(String protocVersion) { this.protocVersion = protocVersion; }

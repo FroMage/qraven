@@ -1,63 +1,57 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.lang.module.ModuleDescriptor;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
- * What {@code io.github.dmlloyd.maven:module-services-plugin:generate} does: write a {@code META-INF/services}
- * file for every {@code provides X with A, B;} directive of {@code module-info.java}, so that the module also
- * works on the class path. Qraven doesn't compile {@code module-info.java}, so it reads the directives from
- * the source.
+ * What {@code io.github.dmlloyd.maven:module-services-plugin:generate} does: for every {@code provides X with A, B;}
+ * of the compiled {@code module-info.class} it writes the {@code META-INF/services/X} file listing the
+ * implementations (by binary name, so nested classes use {@code $}), so that the module also works on the class
+ * path. An existing service file is overwritten, and a service without implementation gets none.
  */
 public final class ModuleServices {
-
-    private static final Pattern PROVIDES = Pattern.compile("\\bprovides\\s+([\\w.$]+)\\s+with\\s+([^;]*);");
 
     private ModuleServices() {
     }
 
-    public static void generate(Path sourceDir, Path classesDir) throws IOException {
-        Path moduleInfo = sourceDir.resolve("module-info.java");
-        if (!Files.isRegularFile(moduleInfo)) return;
-        for (Map.Entry<String, List<String>> e : parseProvides(Files.readString(moduleInfo)).entrySet()) {
-            Path file = classesDir.resolve("META-INF/services").resolve(e.getKey());
-            Set<String> lines = new LinkedHashSet<>();
-            if (Files.isRegularFile(file)) {
-                for (String line : Files.readAllLines(file)) {
-                    if (!line.isBlank()) lines.add(line.trim());
-                }
-            }
-            lines.addAll(e.getValue());
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, String.join("\n", lines) + "\n");
+    /**
+     * @param classesDirectory where {@code module-info.class} is found
+     * @param outputDirectory where {@code META-INF/services} is written
+     * @param excludeServices the services to leave out
+     * @return the number of service files written; 0 when there is no module descriptor
+     */
+    public static int generate(Path classesDirectory, Path outputDirectory, Set<String> excludeServices)
+            throws IOException {
+        Path moduleInfo = classesDirectory.resolve("module-info.class");
+        if (!Files.isRegularFile(moduleInfo)) {
+            return 0;
         }
-    }
-
-    /** Service name to implementation class names, from the {@code provides} directives. */
-    public static Map<String, List<String>> parseProvides(String source) {
-        String code = stripComments(source);
-        Map<String, List<String>> result = new TreeMap<>();
-        Matcher m = PROVIDES.matcher(code);
-        while (m.find()) {
-            List<String> impls = new ArrayList<>();
-            for (String impl : m.group(2).split(",")) {
-                if (!impl.isBlank()) impls.add(impl.trim());
-            }
-            result.computeIfAbsent(m.group(1), k -> new ArrayList<>()).addAll(impls);
+        ModuleDescriptor descriptor;
+        try (InputStream in = Files.newInputStream(moduleInfo)) {
+            descriptor = ModuleDescriptor.read(in);
         }
-        return result;
-    }
-
-    private static String stripComments(String s) {
-        return s.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("//[^\\n]*", " ");
+        Path services = outputDirectory.resolve("META-INF/services");
+        int count = 0;
+        for (ModuleDescriptor.Provides provides : descriptor.provides()) {
+            String service = provides.service();
+            if (excludeServices.contains(service)) continue;
+            List<String> providers = provides.providers();
+            if (providers.isEmpty()) continue;
+            Files.createDirectories(services);
+            StringBuilder content = new StringBuilder(
+                    "# NOTE: this file was generated from `module-info.class` by module-services-plugin\n");
+            for (String provider : providers) {
+                content.append(provider).append('\n');
+            }
+            Files.writeString(services.resolve(service), content.toString(), StandardCharsets.UTF_8);
+            count++;
+        }
+        return count;
     }
 }

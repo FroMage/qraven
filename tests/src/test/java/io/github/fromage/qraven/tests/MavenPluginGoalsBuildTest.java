@@ -101,7 +101,12 @@ class MavenPluginGoalsBuildTest {
 
         try (JarFile jar = new JarFile(project.resolve("target/plugin-goals-1.0.0.jar").toFile())) {
             assertThat(new String(jar.getInputStream(jar.getEntry("META-INF/services/java.lang.Runnable")).readAllBytes(),
-                    StandardCharsets.UTF_8)).isEqualTo("com.test.Task\n");
+                    StandardCharsets.UTF_8)).endsWith("\ncom.test.Task\n").startsWith("# NOTE: this file was generated");
+            // module-info.java was compiled, with the module version
+            var descriptor = java.lang.module.ModuleDescriptor.read(
+                    jar.getInputStream(jar.getEntry("module-info.class")));
+            assertThat(descriptor.name()).isEqualTo("com.test.goals");
+            assertThat(descriptor.rawVersion()).contains("1.0.0");
             assertThat(jar.getEntry("extra/keep.txt")).isNotNull();
             assertThat(jar.getEntry("extra/skipped.txt")).isNull();
             // not filtered: filtering is off for the resource

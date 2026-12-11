@@ -169,7 +169,8 @@ public abstract class ModuleBuild {
     public abstract boolean hasGenerateCodeGoal();
     public abstract boolean hasCodeGenProviders();
     public abstract boolean hasSisuPlugin();
-    public abstract boolean hasModuleServicesPlugin();
+    /** module-services-plugin:generate executions: {id, classesDirectory, outputDirectory, skip, excludes}. */
+    public String[][] moduleServicesExecutions() { return new String[0][]; }
     /** maven-jar-plugin:test-jar is bound: the test classes are packaged and installed as the tests jar. */
     public boolean hasTestJarGoal() { return false; }
     /** maven-resources-plugin:copy-resources executions: rows of {id, outputDirectory}, then one per resource. */
@@ -622,7 +623,7 @@ public abstract class ModuleBuild {
                         extraDirs.add(kotlinSourceDir());
                     }
                     runtime.compile(sourceDir(), classesDir(), targetDir().resolve("generated-sources/annotations"),
-                            fullClasspath,
+                            version(), fullClasspath,
                             apPaths, isApCacheable(), compilerArgs(),
                             extraDirs.toArray(new Path[0]));
                     recordPhase(compilePhase, t);
@@ -635,9 +636,14 @@ public abstract class ModuleBuild {
                     recordPhase("jandex", t);
                 }
 
-                if (hasModuleServicesPlugin()) {
+                if (moduleServicesExecutions().length > 0) {
                     t = System.currentTimeMillis();
-                    ModuleServices.generate(sourceDir(), classesDir());
+                    for (String[] e : moduleServicesExecutions()) {
+                        if (evaluateSkip(e[3] != null ? e[3] : "${module.services.skip}")) continue;
+                        Path classes = e[1] != null ? Path.of(expandProjectPaths(e[1])).normalize() : classesDir();
+                        Path output = e[2] != null ? Path.of(expandProjectPaths(e[2])).normalize() : classesDir();
+                        ModuleServices.generate(classes, output, new HashSet<>(patterns(e, 4)));
+                    }
                     recordPhase("module-services", t);
                 }
 

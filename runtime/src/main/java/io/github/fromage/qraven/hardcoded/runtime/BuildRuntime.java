@@ -427,11 +427,35 @@ public class BuildRuntime {
     public void compile(Path sourceDir, Path outputDir, Path generatedSourcesDir, List<String> classpath,
                         List<String> annotationProcessorPaths, boolean apCacheable,
                         List<String> compilerArgs, Path... extraSourceDirs) {
+        compile(sourceDir, outputDir, generatedSourcesDir, null, classpath, annotationProcessorPaths, apCacheable,
+                compilerArgs, extraSourceDirs);
+    }
+
+    /**
+     * @param moduleVersion the {@code --module-version} when the sources have a {@code module-info.java}, which
+     *        is then compiled like maven-compiler-plugin does: the modules it requires on the module path, the
+     *        other dependencies on the class path. Null to leave module-info.java out of the compilation.
+     */
+    public void compile(Path sourceDir, Path outputDir, Path generatedSourcesDir, String moduleVersion,
+                        List<String> classpath, List<String> annotationProcessorPaths, boolean apCacheable,
+                        List<String> compilerArgs, Path... extraSourceDirs) {
+        Path moduleInfo = sourceDir.resolve("module-info.java");
+        boolean modular = moduleVersion != null && Files.isRegularFile(moduleInfo);
+        List<String> modulePath = List.of();
+        if (modular) {
+            try {
+                ModulePaths.Result resolved = ModulePaths.resolve(moduleInfo, classpath);
+                modulePath = resolved.modulePath();
+                classpath = resolved.classpath();
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to read " + moduleInfo, e);
+            }
+        }
         List<Path> sourceFiles = new ArrayList<>();
         if (Files.isDirectory(sourceDir)) {
             try (var stream = Files.walk(sourceDir)) {
                 stream.filter(p -> p.toString().endsWith(".java"))
-                        .filter(p -> !p.getFileName().toString().equals("module-info.java"))
+                        .filter(p -> modular || !p.getFileName().toString().equals("module-info.java"))
                         .forEach(sourceFiles::add);
             } catch (IOException e) {
                 throw new RuntimeException("Failed to list sources in " + sourceDir, e);
@@ -474,6 +498,14 @@ public class BuildRuntime {
             options.add("-classpath");
             options.add(String.join(File.pathSeparator, classpath));
         }
+        if (modular) {
+            if (!modulePath.isEmpty()) {
+                options.add("--module-path");
+                options.add(String.join(File.pathSeparator, modulePath));
+            }
+            options.add("--module-version");
+            options.add(moduleVersion);
+        }
 
         // Like maven-compiler-plugin: the source roots are on -sourcepath (annotation processors such as
         // Quarkus' look up the sources of a class through it to tell local classes from library ones),
@@ -483,9 +515,7 @@ public class BuildRuntime {
         for (Path extra : extraSourceDirs) {
             if (Files.isDirectory(extra)) sourceRoots.add(extra.toString());
         }
-        // (Not for a module with a module-info.java: javac would pick it up from the source path and compile
-        // in module mode, which needs a module path that qraven doesn't set up.)
-        if (!annotationProcessorPaths.isEmpty() && !Files.exists(sourceDir.resolve("module-info.java"))) {
+        if (!annotationProcessorPaths.isEmpty() && (modular || !Files.exists(sourceDir.resolve("module-info.java")))) {
             options.add("-sourcepath");
             options.add(String.join(File.pathSeparator, sourceRoots));
         }
@@ -575,6 +605,12 @@ public class BuildRuntime {
             taskFileManager = fileManager;
         }
 
+        // the file manager is shared by compilations of the thread: don't keep the module path of a previous one
+        try {
+            fileManager.setLocation(StandardLocation.MODULE_PATH, null);
+        } catch (IOException | UnsupportedOperationException e) {
+            // no module path to reset
+        }
         JavaCompiler.CompilationTask task = compiler.getTask(
                 null, taskFileManager, diagnostics, options, null, compilationUnits);
 

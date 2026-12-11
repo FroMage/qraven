@@ -86,7 +86,7 @@ public final class DataModuleBuild extends ModuleBuild {
     private final boolean hasGenerateCodeTestsGoal;
     private final boolean hasCodeGenProviders;
     private final boolean hasSisuPlugin;
-    private final boolean hasModuleServicesPlugin;
+    private final String[][] moduleServices;
     private final boolean hasTestJarGoal;
     private final String[][][] copyResources;
     private final String generateCodeSkipWhen;
@@ -196,7 +196,12 @@ public final class DataModuleBuild extends ModuleBuild {
         hasGenerateCodeTestsGoal = m.isHasGenerateCodeTestsGoal();
         hasCodeGenProviders = m.isHasCodeGenProviders();
         hasSisuPlugin = m.isHasSisuPlugin();
-        hasModuleServicesPlugin = m.isHasModuleServicesPlugin();
+        moduleServices = new String[m.getModuleServices().size()][];
+        for (int i = 0; i < moduleServices.length; i++) {
+            ModuleInfo.ModuleServicesExecution e = m.getModuleServices().get(i);
+            moduleServices[i] = new String[] { e.id(), e.classesDirectory(), e.outputDirectory(), e.skip(),
+                    String.join("\n", e.excludeServices()) };
+        }
         hasTestJarGoal = m.isHasTestJarGoal();
         copyResources = new String[m.getCopyResources().size()][][];
         for (int i = 0; i < copyResources.length; i++) {
@@ -337,7 +342,7 @@ public final class DataModuleBuild extends ModuleBuild {
     @Override public boolean hasSisuPlugin() { return hasSisuPlugin; }
     @Override public String[][][] copyResourcesExecutions() { return copyResources; }
     @Override public boolean hasTestJarGoal() { return hasTestJarGoal; }
-    @Override public boolean hasModuleServicesPlugin() { return hasModuleServicesPlugin; }
+    @Override public String[][] moduleServicesExecutions() { return moduleServices; }
     @Override public String generateCodeSkipWhen() { return generateCodeSkipWhen; }
     @Override public Map<String, String> quarkusBuildProperties() { return quarkusBuildProperties; }
     @Override public List<String> deploymentClasspath() { return deploymentClasspath; }
@@ -396,7 +401,7 @@ public final class DataModuleBuild extends ModuleBuild {
                 extensionConditionalDependencies, extensionConditionalDevDependencies, extensionDependencyCondition,
                 extensionProvidesCapabilities, extensionRequiresCapabilities, hasQuarkusBuildPlugin,
                 quarkusBuildSkipWhen, hasGenerateCodeGoal, hasGenerateCodeTestsGoal, hasCodeGenProviders,
-                hasSisuPlugin, hasModuleServicesPlugin, hasTestJarGoal, copyResources, generateCodeSkipWhen, quarkusBuildProperties, deploymentClasspath,
+                hasSisuPlugin, moduleServices, hasTestJarGoal, copyResources, generateCodeSkipWhen, quarkusBuildProperties, deploymentClasspath,
                 runtimeExtensionArtifacts, extensionDevProperties, protocVersion, grpcVersion, quarkusGrpcVersion, protobufProtocVersion, protobufGrpcPluginVersion,
                 allReactorExtensionDeployments, pluginName, pluginDescription, kotlinCompilerPlugins,
                 kotlinPluginOptions, kotlinVersion, kotlinLanguageVersion, kotlinApiVersion, shadeExecutions, jarExecutions, sourceGenerators, generatorClasspath, addedSourceDirs

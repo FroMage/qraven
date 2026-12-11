@@ -873,7 +873,7 @@ public class PomParser {
         extractFilterProperties(model, info);
         detectJandexPlugin(model, info);
         detectSisuPlugin(model, info);
-        detectModuleServicesPlugin(model, info);
+        detectModuleServicesPlugin(model, baseDir, info);
         detectTestJarGoal(model, info);
         detectProtobufPlugin(model, baseDir, info);
         detectAntlrPlugin(model, baseDir, info);
@@ -1007,15 +1007,27 @@ public class PomParser {
         }
     }
 
-    /** io.github.dmlloyd.maven:module-services-plugin generates META-INF/services from module-info.java. */
-    private void detectModuleServicesPlugin(Model model, ModuleInfo info) {
+    /** io.github.dmlloyd.maven:module-services-plugin:generate writes META-INF/services from module-info.class. */
+    private void detectModuleServicesPlugin(Model model, Path baseDir, ModuleInfo info) {
         if (model.getBuild() == null) return;
+        List<ModuleInfo.ModuleServicesExecution> executions = new ArrayList<>();
         for (Plugin plugin : model.getBuild().getPlugins()) {
-            if ("module-services-plugin".equals(plugin.getArtifactId())) {
-                info.setHasModuleServicesPlugin(true);
-                return;
+            if (!"module-services-plugin".equals(plugin.getArtifactId())) continue;
+            Xpp3Dom pluginConfig = (Xpp3Dom) plugin.getConfiguration();
+            for (PluginExecution exec : plugin.getExecutions()) {
+                if (!exec.getGoals().contains("generate")) continue;
+                Xpp3Dom execConfig = (Xpp3Dom) exec.getConfiguration();
+                String classes = extractConfigValue("classesDirectory", execConfig, pluginConfig);
+                String output = extractConfigValue("outputDirectory", execConfig, pluginConfig);
+                List<String> excludes = extractConfigList("excludeServices", execConfig, pluginConfig);
+                String skip = extractConfigValue("skip", execConfig, pluginConfig);
+                executions.add(new ModuleInfo.ModuleServicesExecution(exec.getId(),
+                        classes == null ? null : projectRelativePath(classes.trim(), baseDir),
+                        output == null ? null : projectRelativePath(output.trim(), baseDir),
+                        List.copyOf(excludes), skip == null ? null : skip.trim()));
             }
         }
+        info.setModuleServices(executions);
     }
 
     /** maven-jar-plugin:test-jar attaches the test classes as the {@code tests} jar, which other builds depend on. */
