@@ -2968,13 +2968,11 @@ public class PomParser {
         // Compute test-only deps (not already in compile classpath)
         Set<String> compileKeys = new HashSet<>();
         for (Dependency dep : externalDeps) {
-            compileKeys.add(dep.getGroupId() + ":" + dep.getArtifactId()
-                    + ":" + (dep.getType() != null ? dep.getType() : "jar"));
+            compileKeys.add(dependencyKey(dep));
         }
         List<Dependency> testOnlyDeps = new ArrayList<>();
         for (Dependency dep : testExternalDeps) {
-            String key = dep.getGroupId() + ":" + dep.getArtifactId()
-                    + ":" + (dep.getType() != null ? dep.getType() : "jar");
+            String key = dependencyKey(dep);
             if (!compileKeys.contains(key)) {
                 testOnlyDeps.add(dep);
             }
@@ -3046,6 +3044,14 @@ public class PomParser {
                     + " managed=" + managedDeps.size()
                     + " transfers=" + transfersThisModule);
         }
+    }
+
+    /** Dependency identity for the compile-vs-test comparison: g:a:type[:classifier]. */
+    private static String dependencyKey(Dependency dep) {
+        String key = dep.getGroupId() + ":" + dep.getArtifactId()
+                + ":" + (dep.getType() != null ? dep.getType() : "jar");
+        String classifier = dep.getClassifier();
+        return classifier == null || classifier.isEmpty() ? key : key + ":" + classifier;
     }
 
     private String resolveGroupId(Model model) {

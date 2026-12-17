@@ -770,6 +770,23 @@ class PomParserTest {
     }
 
     @Nested
+    class TestOnlyClassifierDependency {
+
+        static List<ModuleInfo> modules;
+
+        @BeforeAll
+        static void parse() {
+            modules = parseProject("test-classifier-dependency");
+        }
+
+        @Test
+        void testDependencyDifferingOnlyByClassifierIsResolved() {
+            ModuleInfo m = findModule(modules, "test-classifier-dependency");
+            assertThat(m.getTestCompileClasspath()).anyMatch(p -> p.endsWith("commons-lang3-3.17.0-tests.jar"));
+        }
+    }
+
+    @Nested
     class AnnotationProcessor {
 
         static List<ModuleInfo> modules;
