@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   release:
@@ -55,6 +56,7 @@ jobs:
           JRELEASER_MAVENCENTRAL_SONATYPE_TOKEN: ${{ secrets.MAVEN_CENTRAL_TOKEN }}
 
       - name: Bump to next SNAPSHOT version
+        id: bump
         run: |
           IFS='.' read -r major minor patch <<< "${{ steps.version.outputs.release }}"
           if [ -n "$patch" ]; then
@@ -68,6 +70,28 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git commit -a -m "Bump version to $next"
           git push
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+
+      # Merged PRs and closed issues are put in the milestone of the version of the pom (see assign-milestone.yml):
+      # open the one of the next version, then close the one that has just been released.
+      - name: Open the next milestone and close the released one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASED: ${{ steps.version.outputs.release }}
+          NEXT: ${{ steps.bump.outputs.next }}
+        run: |
+          next="${NEXT%-SNAPSHOT}"
+          existing=$(gh api "repos/$GH_REPO/milestones?state=all&per_page=100" --paginate --jq '.[] | "\(.number) \(.title)"')
+          if ! grep -qxE "[0-9]+ ${next//./\\.}" <<< "$existing"; then
+            gh api "repos/$GH_REPO/milestones" -f title="$next" >/dev/null
+          fi
+          number=$(awk -v t="$RELEASED" '$2 == t { print $1 }' <<< "$existing")
+          if [ -n "$number" ]; then
+            gh api -X PATCH "repos/$GH_REPO/milestones/$number" -f state=closed >/dev/null
+          else
+            echo "No milestone '$RELEASED' to close"
+          fi
 
       - name: Upload JReleaser output
         if: always()
