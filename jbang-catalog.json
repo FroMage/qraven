@@ -1,7 +1,7 @@
 {
   "aliases": {
     "qraven": {
-      "script-ref": "hardcoded/src/main/java/io/quarkiverse/qraven/hardcoded/QravenCli.java",
+      "script-ref": "io.github.fromage.qraven:qraven-cli:1.11",
       "description": "Fast build tool that generates self-contained build.jar from Maven pom.xml files"
     }
   }
