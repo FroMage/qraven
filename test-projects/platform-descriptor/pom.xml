@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.test.desc</groupId>
+    <artifactId>platform-descriptor-parent</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+    <modules>
+        <module>descriptor</module>
+        <module>ext-a</module>
+        <module>ext-b</module>
+        <module>bom</module>
+    </modules>
+</project>

@@ -1,0 +1,8 @@
+{
+  "categories": [
+    { "name": "Web", "id": "web", "description": "Web things" }
+  ],
+  "extensions": [
+    { "name": "Ext A, overridden", "artifact": "com.test.desc:ext-a::jar:1.0.0", "metadata": { "guide": "https://example.com/guide" } }
+  ]
+}

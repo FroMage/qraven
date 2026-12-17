@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.test.desc</groupId>
+    <artifactId>test-bom</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.test.desc</groupId>
+                <artifactId>ext-a</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.test.desc</groupId>
+                <artifactId>ext-a-deployment</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.test.desc</groupId>
+                <artifactId>ext-b</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.test.desc</groupId>
+                <artifactId>test-bom-quarkus-platform-descriptor</artifactId>
+                <version>${project.version}</version>
+                <classifier>${project.version}</classifier>
+                <type>json</type>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>

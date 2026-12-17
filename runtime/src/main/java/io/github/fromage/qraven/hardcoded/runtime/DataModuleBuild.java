@@ -41,6 +41,7 @@ public final class DataModuleBuild extends ModuleBuild {
     private final boolean antlrVisitor;
     private final boolean needsJandexIndex;
     private final String platformPropertiesFileName;
+    private final Map<String, String> platformDescriptor;
     private final String flattenedPomFile;
     private final boolean hasExtensionPlugin;
     private final boolean hasImpsortPlugin;
@@ -137,6 +138,7 @@ public final class DataModuleBuild extends ModuleBuild {
         antlrVisitor = m.isAntlrVisitor();
         needsJandexIndex = m.isNeedsJandexIndex();
         platformPropertiesFileName = m.getPlatformPropertiesFileName();
+        platformDescriptor = copy(m.getPlatformDescriptor());
         flattenedPomFile = m.getFlattenedBomModel() == null ? null
                 : flattenedPomsDir.resolve(m.getArtifactId() + "-" + m.getVersion() + ".pom").toString();
         hasExtensionPlugin = m.isHasExtensionPlugin();
@@ -295,6 +297,7 @@ public final class DataModuleBuild extends ModuleBuild {
     @Override public boolean antlrVisitor() { return antlrVisitor; }
     @Override public boolean needsJandexIndex() { return needsJandexIndex; }
     @Override public String platformPropertiesFileName() { return platformPropertiesFileName; }
+    @Override public Map<String, String> platformDescriptor() { return platformDescriptor; }
     @Override public String flattenedPomFile() { return flattenedPomFile; }
     @Override public boolean hasExtensionPlugin() { return hasExtensionPlugin; }
     @Override public boolean hasImpsortPlugin() { return hasImpsortPlugin; }
@@ -389,7 +392,7 @@ public final class DataModuleBuild extends ModuleBuild {
                 groupId, artifactId, version, packaging, baseDir.toString(),
                 hasJavaSources, hasKotlinSources, hasTestJavaSources, hasTestKotlinSources, hasProtobufSources,
                 hasTestProtobufSources, protobufUsesGrpc, protobufUsesMutiny, hasAntlrSources, antlrVisitor,
-                needsJandexIndex, platformPropertiesFileName, flattenedPomFile, hasExtensionPlugin,
+                needsJandexIndex, platformPropertiesFileName, platformDescriptor, flattenedPomFile, hasExtensionPlugin,
                 hasImpsortPlugin, hasSpotlessPlugin, hasEnforcerPlugin,
                 extensionValidationSkipWhen, resourceDirs, filterProperties, manifestEntries, compileClasspath,
                 optionalCompileClasspath, testCompileClasspath, annotationProcessorPaths, apCacheable,
