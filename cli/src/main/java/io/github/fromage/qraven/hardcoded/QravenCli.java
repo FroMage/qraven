@@ -607,7 +607,7 @@ public class QravenCli {
 
     /**
      * Why a bootstrap module needs rebuilding: "MISSING" if it is not installed in the local repository, "STALE"
-     * if it is installed but older than its sources (or, for pom-packaged modules, its pom); null if up to date.
+     * if it is installed but older than one of its inputs (sources, resources, pom, ...: see ModuleInputs); null if up to date.
      * Pom-packaged modules have no jar, so they are looked up by their installed pom.
      */
     public static String bootstrapStatus(ModuleInfo module, DependencyResolver resolver) {
@@ -619,32 +619,26 @@ public class QravenCli {
         }
         try {
             long installedTime = Files.getLastModifiedTime(Path.of(installed)).toMillis();
-            if (pomPackaging) {
-                return module.getPomFile() != null
-                        && Files.getLastModifiedTime(module.getPomFile()).toMillis() > installedTime ? "STALE" : null;
-            }
-            return hasNewerSources(module.getBaseDir(), installedTime) ? "STALE" : null;
+            return moduleInputs(module).changedSince(installedTime) != null ? "STALE" : null;
         } catch (IOException e) {
             return "STALE";
         }
     }
 
-    private static boolean hasNewerSources(Path moduleDir, long referenceTime) {
-        Path srcDir = moduleDir.resolve("src");
-        if (!Files.isDirectory(srcDir)) return false;
-        try (var stream = Files.walk(srcDir)) {
-            return stream
-                    .filter(Files::isRegularFile)
-                    .anyMatch(p -> {
-                        try {
-                            return Files.getLastModifiedTime(p).toMillis() > referenceTime;
-                        } catch (IOException e) {
-                            return true;
-                        }
-                    });
-        } catch (IOException e) {
-            return true;
-        }
+    /** The inputs of the module's installed artifact: the same definition the incremental build rebuilds it by. */
+    private static ModuleInputs moduleInputs(ModuleInfo module) {
+        Path baseDir = module.getBaseDir();
+        String target = baseDir.resolve("target").toString();
+        return new ModuleInputs(baseDir, module.getPomFile() != null ? module.getPomFile() : baseDir.resolve("pom.xml"),
+                module.isHasKotlinSources(), module.isHasTestJavaSources(), module.isHasTestKotlinSources(),
+                module.isHasProtobufSources(), module.isHasTestProtobufSources(), module.isHasAntlrSources(),
+                module.getResourceDirs().stream().map(ModuleInfo.ResourceDir::directory).toList(),
+                module.getJarExecutions().stream()
+                        .map(jar -> Path.of(jar.classesDirectory()
+                                .replace("${project.build.directory}", target)
+                                .replace("${project.basedir}", baseDir.toString())
+                                .replace("${basedir}", baseDir.toString())))
+                        .toList());
     }
 
     private static boolean isQuarkusProject(Path projectDir) {
