@@ -49,4 +49,25 @@ class DependencyResolverTest {
 
         assertThat(resolver.resolutionCacheStats()).contains("1 hits, 1 misses");
     }
+
+    @Test
+    void managedListsDifferingOnlyInTheMiddle_doNotShareResolvedVersions() {
+        // assertj-core brings in byte-buddy, which the managed list pins; the lists have the same size and the
+        // same first and last entries, and differ only in the middle byte-buddy version
+        Dependency assertj = dep("org.assertj", "assertj-core", "3.25.3");
+        DependencyResolver resolver = new DependencyResolver();
+
+        List<DependencyResolver.ResolvedArtifact> a = resolver.resolveCompileClasspath(List.of(assertj),
+                List.of(dep("a", "first", "1"), dep("net.bytebuddy", "byte-buddy", "1.14.10"), dep("z", "last", "1")));
+        List<DependencyResolver.ResolvedArtifact> b = resolver.resolveCompileClasspath(List.of(assertj),
+                List.of(dep("a", "first", "1"), dep("net.bytebuddy", "byte-buddy", "1.14.11"), dep("z", "last", "1")));
+
+        assertThat(versionOf(a, "byte-buddy")).isEqualTo("1.14.10");
+        assertThat(versionOf(b, "byte-buddy")).isEqualTo("1.14.11");
+    }
+
+    private static String versionOf(List<DependencyResolver.ResolvedArtifact> resolved, String artifactId) {
+        return resolved.stream().filter(r -> r.artifactId().equals(artifactId))
+                .map(DependencyResolver.ResolvedArtifact::version).findFirst().orElse(null);
+    }
 }
