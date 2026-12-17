@@ -35,6 +35,10 @@ public class QravenCli {
             System.err.println("Nothing was built. Details are in target/qraven/generate.log.");
             printReportBugHint();
             System.exit(1);
+        } catch (PomParser.ModuleCycleException e) {
+            Status.eraseProgress();
+            System.err.println("ERROR: " + e.getMessage());
+            System.exit(1);
         } catch (Exception e) {
             e.printStackTrace();
             printReportBugHint();

@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PomParserTest {
 
@@ -1269,6 +1270,56 @@ class PomParserTest {
             assertThat(maker.getSourceGenerators()).isEmpty();
             assertThat(maker.getGeneratorClasspath()).isEmpty();
             assertThat(maker.getAddedSourceDirs()).isEmpty();
+        }
+    }
+
+    @Nested
+    class ModuleDiscoveryGuard {
+
+        static void pom(Path dir, String artifactId, String... modules) throws IOException {
+            Files.createDirectories(dir);
+            StringBuilder mods = new StringBuilder();
+            for (String m : modules) {
+                mods.append("<module>").append(m).append("</module>");
+            }
+            Files.writeString(dir.resolve("pom.xml"), "<project><modelVersion>4.0.0</modelVersion>"
+                    + "<groupId>com.test</groupId><artifactId>" + artifactId + "</artifactId><version>1</version>"
+                    + (modules.length > 0 ? "<packaging>pom</packaging><modules>" + mods + "</modules>" : "")
+                    + "</project>");
+        }
+
+        @Test
+        void discoveryOrderOfAMultiModuleProjectIsPinned() {
+            assertThat(parseProject("multi-module")).extracting(ModuleInfo::getArtifactId)
+                    .containsExactly("multi-module-parent", "core", "util",
+                            "app");
+        }
+
+        @Test
+        void selfReferencingModuleFailsClearlyInsteadOfLooping(@TempDir Path dir) throws IOException {
+            pom(dir, "loop", ".");
+            assertThatThrownBy(() -> new PomParser(dir, new DependencyResolver()).parseProject())
+                    .isInstanceOf(PomParser.ModuleCycleException.class)
+                    .hasMessageContaining("aggregation cycle");
+        }
+
+        @Test
+        void moduleLeadingBackToAnAncestorFails(@TempDir Path dir) throws IOException {
+            pom(dir, "root", "a");
+            pom(dir.resolve("a"), "a", "..");
+            assertThatThrownBy(() -> new PomParser(dir, new DependencyResolver()).parseProject())
+                    .isInstanceOf(PomParser.ModuleCycleException.class);
+        }
+
+        @Test
+        void moduleListedTwiceIsDiscoveredOnce(@TempDir Path dir) throws IOException {
+            pom(dir, "root", "a", "b");
+            pom(dir.resolve("a"), "a");
+            pom(dir.resolve("b"), "b", "../a");
+            PomParser parser = new PomParser(dir, new DependencyResolver());
+            assertThat(parser.parseProject()).extracting(ModuleInfo::getArtifactId)
+                    .containsExactly("root", "a", "b");
+            assertThat(parser.getWarnings()).anyMatch(w -> w.contains("more than once"));
         }
     }
 }
