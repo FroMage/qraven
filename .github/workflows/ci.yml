@@ -16,10 +16,28 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: maven
+
+      # Restore the local repository from the closest previous run (exact pom hash first, then the latest one),
+      # so that a changed pom only downloads what is new. This avoids most requests to Maven Central, which
+      # rate-limits the shared runner addresses. It is saved in a final step that also runs when the build fails.
+      - name: Restore the Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-
 
       - name: Build
         run: mvn -B install -DskipTests
 
       - name: Test
         run: mvn -B test -f tests/
+
+      - name: Save the Maven repository
+        if: always() && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
