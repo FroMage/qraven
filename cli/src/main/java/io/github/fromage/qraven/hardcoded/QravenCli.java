@@ -738,7 +738,27 @@ public class QravenCli {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.inheritIO();
         pb.directory(workDir.toFile());
-        return pb.start().waitFor();
+        Process child = pb.start();
+        // SIGTERM to this CLI alone must not orphan the child build JVM
+        Thread hook = destroyOnShutdown(child);
+        Runtime.getRuntime().addShutdownHook(hook);
+        try {
+            return child.waitFor();
+        } finally {
+            try {
+                Runtime.getRuntime().removeShutdownHook(hook);
+            } catch (IllegalStateException ignored) {
+                // already shutting down; the hook is harmless once the child has exited
+            }
+        }
+    }
+
+    /** Builds a shutdown hook that destroys the given process and its descendants. */
+    public static Thread destroyOnShutdown(Process process) {
+        return new Thread(() -> {
+            process.descendants().forEach(ProcessHandle::destroy);
+            process.destroy();
+        }, "qraven-destroy-child");
     }
 
     private static void printHelp() {
