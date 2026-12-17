@@ -63,8 +63,8 @@ public class PomParser {
             ThreadLocal.withInitial(() -> new DefaultModelBuilderFactory().newInstance());
     private final Path localRepoDir;
     private final ConcurrentLinkedQueue<String> warnings = new ConcurrentLinkedQueue<>();
-    /** Modules whose parent or imported BOM could not be resolved: their model would be missing managed versions. */
-    private final ConcurrentLinkedQueue<String> unresolvableModels = new ConcurrentLinkedQueue<>();
+    /** ERROR/FATAL model building problems (unresolvable parent or import, missing version...): the model is partial. */
+    private final ConcurrentLinkedQueue<String> modelErrors = new ConcurrentLinkedQueue<>();
     private ProgressListener progressListener;
     private int threads = Runtime.getRuntime().availableProcessors();
     private long scanTimeMs;
@@ -116,7 +116,7 @@ public class PomParser {
     public List<ModuleInfo> parseProject() {
         // Phase 1: Quick discover all pom paths and build reactor GAV map
         timings.reset();
-        unresolvableModels.clear();
+        modelErrors.clear();
         long scanStart = System.currentTimeMillis();
         List<PomEntry> pomEntries = new ArrayList<>();
         Map<String, Path> reactorPoms = new LinkedHashMap<>();
@@ -158,7 +158,7 @@ public class PomParser {
         } finally {
             executor.shutdown();
         }
-        failOnUnresolvableModels();
+        failOnModelErrors();
 
         // Assemble results preserving discovery order
         List<ModuleInfo> modules = new ArrayList<>();
@@ -484,9 +484,9 @@ public class PomParser {
         } finally {
             executor.shutdown();
         }
-        if (!unresolvableModels.isEmpty()) {
+        if (!modelErrors.isEmpty()) {
             // the full generation reports them
-            return IncrementalResult.fallback("a module has an unresolvable parent or import");
+            return IncrementalResult.fallback("a module model has errors");
         }
         scanTimeMs = System.currentTimeMillis() - scanStart;
         timings.lap("effective models (changed modules)");
@@ -568,17 +568,18 @@ public class PomParser {
     }
 
     /**
-     * An unresolvable parent or BOM import leaves the effective model without its managed versions, so the module
-     * would silently get a partial classpath. Stop here and name the module and the import.
+     * An ERROR or FATAL model building problem (an unresolvable parent or BOM import, a missing version...) leaves
+     * the effective model partial, so the module would silently get a partial classpath. Stop here and name the
+     * module, its pom and the problems.
      */
-    private void failOnUnresolvableModels() {
-        if (unresolvableModels.isEmpty()) {
+    private void failOnModelErrors() {
+        if (modelErrors.isEmpty()) {
             return;
         }
         StringBuilder sb = new StringBuilder("Cannot build the model of ")
-                .append(unresolvableModels.size() == 1 ? "a module" : "some modules")
-                .append(", a parent or imported pom cannot be resolved:");
-        for (String s : unresolvableModels) {
+                .append(modelErrors.size() == 1 ? "a module" : "some modules")
+                .append(", it is not usable (model building problems):");
+        for (String s : modelErrors) {
             sb.append("\n  ").append(s);
         }
         String report = sb.toString();
@@ -913,11 +914,16 @@ public class PomParser {
             addLineage(result, inputs);
             return result.getEffectiveModel();
         } catch (ModelBuildingException e) {
-            warnings.add("Model building problems for " + pomFile + ": " + e.getMessage());
+            // any ERROR or FATAL problem leaves the effective model partial (missing managed versions, a missing
+            // parent, ...), so the module is not usable; generation fails (the problems are only reported there, not
+            // also as warnings)
             for (ModelProblem problem : e.getProblems()) {
-                if (problem.getSeverity() != ModelProblem.Severity.WARNING
-                        && problem.getMessage() != null && problem.getMessage().contains("Non-resolvable")) {
-                    unresolvableModels.add(pomFile + ": " + problem.getMessage());
+                if (problem.getSeverity() != ModelProblem.Severity.WARNING) {
+                    String modelId = problem.getModelId();
+                    modelErrors.add(pomFile + (modelId == null || modelId.isEmpty() ? "" : " (" + modelId + ")")
+                            + ": [" + problem.getSeverity() + "] " + problem.getMessage());
+                } else {
+                    warnings.add("Model building problem for " + pomFile + ": " + problem.getMessage());
                 }
             }
             try {
