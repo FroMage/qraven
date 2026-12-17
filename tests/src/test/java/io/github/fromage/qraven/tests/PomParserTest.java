@@ -39,6 +39,17 @@ class PomParserTest {
     }
 
     @Nested
+    class OutputDirectory {
+
+        @Test
+        void generateLogGoesToOutputDirectory(@TempDir Path out) {
+            Path projectDir = TEST_PROJECTS.resolve("simple-jar");
+            new PomParser(projectDir, out, new DependencyResolver()).parseProject();
+            assertThat(out.resolve("generate.log")).exists();
+        }
+    }
+
+    @Nested
     class SimpleJar {
 
         static List<ModuleInfo> modules;
