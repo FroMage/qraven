@@ -25,7 +25,10 @@ public class BannedDependencyChecker {
     }
 
     private void loadRules(Path xmlFile) {
-        if (!Files.exists(xmlFile)) return;
+        if (!Files.exists(xmlFile)) {
+            System.err.println("WARNING: banned dependency rules not found, check skipped for this rule set: " + xmlFile);
+            return;
+        }
         try {
             String xml = Files.readString(xmlFile, StandardCharsets.UTF_8);
             Pattern pattern = Pattern.compile("<exclude>([^<]+)</exclude>");
@@ -46,7 +49,8 @@ public class BannedDependencyChecker {
                 }
             }
         } catch (IOException e) {
-            // skip
+            System.err.println("WARNING: cannot read banned dependency rules, check skipped for this rule set: "
+                    + xmlFile + ": " + e);
         }
     }
 
