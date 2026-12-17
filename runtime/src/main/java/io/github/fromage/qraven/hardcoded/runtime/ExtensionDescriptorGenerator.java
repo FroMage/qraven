@@ -546,7 +546,7 @@ public class ExtensionDescriptorGenerator {
             extObject = readExtensionDescriptorFile(extensionFile, mapper);
         } else {
             mapper = getMapper(true);
-            extObject = getMapper(true).createObjectNode();
+            extObject = mapper.createObjectNode();
         }
 
         transformLegacyToNew(extObject, mapper);
@@ -974,6 +974,15 @@ public class ExtensionDescriptorGenerator {
         walkForExtensionDeps(root, extObject, extensionDeps);
     }
 
+    /**
+     * Cheap probe for the extension descriptor entry in a jar, without mounting a zip file system.
+     */
+    public static boolean jarHasExtensionDescriptor(Path jar) throws IOException {
+        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(jar.toFile())) {
+            return zf.getEntry(BootstrapConstants.DESCRIPTOR_PATH) != null;
+        }
+    }
+
     private void walkForExtensionDeps(DepNode node, ObjectNode extObject, ArrayNode[] extensionDeps) {
         if (node.getResolvedPath() != null && "jar".equals(node.getExtension())) {
             Path p = node.getResolvedPath();
@@ -984,8 +993,8 @@ public class ExtensionDescriptorGenerator {
                 if (!Files.exists(p)) {
                     logger.warn("Failed to resolve " + node + ", " + p + " does not exist");
                 } else {
-                    try (FileSystem fs = ZipUtils.newFileSystem(p)) {
-                        isExtension = getExtensionDescriptorOrNull(fs.getPath("")) != null;
+                    try {
+                        isExtension = jarHasExtensionDescriptor(p);
                     } catch (IOException e) {
                         throw new RuntimeException("Failed to read " + p, e);
                     }
