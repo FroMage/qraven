@@ -8,14 +8,20 @@ on:
 
 jobs:
   build-and-test:
+    name: build-and-test (JDK ${{ matrix.java }})
     runs-on: ubuntu-latest
+    strategy:
+      # Let each JDK report on its own, so that a failure on one does not hide the result of the other.
+      fail-fast: false
+      matrix:
+        java: [ 17, 25 ]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: ${{ matrix.java }}
 
       # Restore the local repository from the closest previous run (exact pom hash first, then the latest one),
       # so that a changed pom only downloads what is new. This avoids most requests to Maven Central, which
