@@ -196,6 +196,18 @@ public class BuildOrchestrator {
             if (needsKotlinWarmup) {
                 modules.get(0).runtime.warmupKotlin();
             }
+            // gRPC codegen executables must be written before any module thread spawns a process,
+            // otherwise a concurrent fork can make the exec of a just-copied file fail with ETXTBSY.
+            long toolsStart = System.currentTimeMillis();
+            List<CodegenToolPreparer.Tool> tools = CodegenToolPreparer.collect(modules.stream()
+                    .filter(m -> willRebuild == null || willRebuild.contains(m.artifactId()))
+                    .toList());
+            if (!tools.isEmpty()) {
+                int n = CodegenToolPreparer.prepare(tools,
+                        modules.get(0).runtime.getProjectRoot().resolve("target/qraven/codegen-tools"));
+                System.out.println("Prepared " + n + " codegen executable(s): "
+                        + (System.currentTimeMillis() - toolsStart) + "ms");
+            }
         }
 
         boolean noProgress = simpleMode || "true".equals(System.getProperty("no-progress"))

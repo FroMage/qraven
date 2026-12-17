@@ -428,7 +428,7 @@ public class QuarkusBuildHelper {
                 .setDeploymentCp());
     }
 
-    private static String osClassifier() {
+    static String osClassifier() {
         String os = System.getProperty("os.name").toLowerCase();
         String arch = System.getProperty("os.arch").toLowerCase();
         String osName;
