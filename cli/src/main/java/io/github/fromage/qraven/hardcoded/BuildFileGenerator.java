@@ -371,7 +371,7 @@ public class BuildFileGenerator {
                 RUNTIME_GROUP_ID, RUNTIME_ARTIFACT_ID, RUNTIME_VERSION, null);
         if (runtimeClasspath.isEmpty()) {
             throw new RuntimeException("Could not resolve " + RUNTIME_GROUP_ID + ":" +
-                    RUNTIME_ARTIFACT_ID + ":" + RUNTIME_VERSION + " from ~/.m2. " +
+                    RUNTIME_ARTIFACT_ID + ":" + RUNTIME_VERSION + " from " + LocalRepository.path() + ". " +
                     "Build the runtime module first: mvn install -f runtime/");
         }
         failOnUnresolvedDependencies();
@@ -430,7 +430,7 @@ public class BuildFileGenerator {
 
     private List<String> substituteReactorVersions(List<String> classpath) {
         if (reactorVersions.isEmpty()) return classpath;
-        String m2 = System.getProperty("user.home") + "/.m2/repository/";
+        String m2 = LocalRepository.prefix();
         List<String> result = new ArrayList<>(classpath.size());
         for (String entry : classpath) {
             if (!entry.startsWith(m2)) {
@@ -494,7 +494,7 @@ public class BuildFileGenerator {
                 .map(ModuleInfo::getGrpcVersion).filter(v -> v != null)
                 .findFirst().orElse(null);
 
-        Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
+        Path m2 = LocalRepository.path();
 
         // Each module's protobuf plugin is configured with a protoc (and grpc plugin) version, and the code it
         // generates only works with the matching protobuf runtime, so resolve the versions the modules ask for.
@@ -581,7 +581,7 @@ public class BuildFileGenerator {
         if (protocPath != null) {
             Status.line("Resolved protoc: " + protocPath);
         } else {
-            Status.warning("WARNING: protoc binary not found in ~/.m2/repository");
+            Status.warning("WARNING: protoc binary not found in " + LocalRepository.path());
         }
         if (needsGrpc && grpcJavaPluginPath != null) {
             Status.line("Resolved protoc-gen-grpc-java: " + grpcJavaPluginPath);
@@ -595,7 +595,8 @@ public class BuildFileGenerator {
             for (String cp : module.getCompileClasspath()) {
                 if (cp.contains("/antlr4-runtime/")) {
                     String resolved = cp.startsWith("$HOME/")
-                            ? System.getProperty("user.home") + cp.substring(5) : cp;
+                            ? System.getProperty("user.home") + cp.substring(5)
+                            : LocalRepository.resolve(cp);
                     Path jar = Path.of(resolved);
                     String name = jar.getFileName().toString();
                     if (name.startsWith("antlr4-runtime-") && name.endsWith(".jar")) {

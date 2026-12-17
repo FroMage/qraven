@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.LocalRepository;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.PrintWriter;
@@ -86,7 +87,7 @@ public class BuildOrchestrator {
         Map<String, String> installPathToArtifactId = new HashMap<>();
         for (ModuleBuild m : modules) {
             if (!"pom".equals(m.packaging())) {
-                String installPath = "$HOME/.m2/repository/"
+                String installPath = LocalRepository.TOKEN + "/"
                         + m.groupId().replace('.', '/') + "/"
                         + m.artifactId() + "/"
                         + m.version() + "/"
@@ -160,7 +161,7 @@ public class BuildOrchestrator {
         if (!missing.isEmpty()) {
             System.err.println("ERROR: " + missing.size() + " dependency jar(s) not found:");
             missing.forEach(jar -> System.err.println("  " + jar));
-            System.err.println("Run 'mvn dependency:go-offline' or check your ~/.m2/repository");
+            System.err.println("Run 'mvn dependency:go-offline' or check your local repository (" + LocalRepository.path() + ")");
             System.exit(1);
         }
 
@@ -747,7 +748,7 @@ public class BuildOrchestrator {
         // an extension's descriptor tolerates a deployment jar that wasn't built; building or generating code doesn't
         if (m.hasGenerateCodeGoal() || m.hasGenerateCodeTestsGoal() || m.hasQuarkusBuildPlugin()) {
             for (String path : m.deploymentClasspath()) {
-                String id = installPathToArtifactId.get(path);
+                String id = installPathToArtifactId.get(reactorKey(path));
                 if (id != null) ids.add(id);
             }
         }
@@ -763,11 +764,16 @@ public class BuildOrchestrator {
         return ids;
     }
 
+    /** A classpath entry as the keys of the install paths write it: $M2 for the local repository, whatever way it was written. */
+    private static String reactorKey(String path) {
+        return LocalRepository.portable(ModuleBuild.resolvePath(path));
+    }
+
     public static void wireDependencies(List<ModuleBuild> modules, Map<String, ModuleBuild> byId) {
         Map<String, String> installPathToArtifactId = new HashMap<>();
         for (ModuleBuild m : modules) {
             if (!"pom".equals(m.packaging())) {
-                String installPath = "$HOME/.m2/repository/"
+                String installPath = LocalRepository.TOKEN + "/"
                         + m.groupId().replace('.', '/') + "/"
                         + m.artifactId() + "/"
                         + m.version() + "/"
@@ -786,7 +792,7 @@ public class BuildOrchestrator {
             if (m.hasExtensionPlugin() || m.hasGenerateCodeGoal() || m.hasGenerateCodeTestsGoal()
                     || m.hasQuarkusBuildPlugin()) {
                 for (String path : m.deploymentClasspath()) {
-                    String reactorId = installPathToArtifactId.get(path);
+                    String reactorId = installPathToArtifactId.get(reactorKey(path));
                     if (reactorId != null && !allDepIds.contains(reactorId)) {
                         allDepIds.add(reactorId);
                     }
@@ -794,7 +800,7 @@ public class BuildOrchestrator {
             }
             // Modules that provide the source generators must be built first, but are not on the classpath
             for (String path : m.generatorClasspath()) {
-                String reactorId = installPathToArtifactId.get(path);
+                String reactorId = installPathToArtifactId.get(reactorKey(path));
                 if (reactorId != null && !allDepIds.contains(reactorId)) {
                     allDepIds.add(reactorId);
                 }

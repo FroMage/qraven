@@ -35,7 +35,7 @@ class ClasspathWiringTest {
     }
 
     private String installPath(StubModuleBuild m) {
-        return "$HOME/.m2/repository/"
+        return "$M2/"
                 + m.groupId().replace('.', '/') + "/"
                 + m.artifactId() + "/"
                 + m.version() + "/"

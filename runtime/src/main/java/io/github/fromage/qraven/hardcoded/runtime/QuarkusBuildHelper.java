@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.LocalRepository;
 import java.io.StringReader;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
@@ -380,7 +381,7 @@ public class QuarkusBuildHelper {
         String classifier = osClassifier();
         if (classifier == null) return;
 
-        String m2 = System.getProperty("user.home") + "/.m2/repository/";
+        String m2 = LocalRepository.prefix();
         String protocVersion = module.protocVersion();
         String grpcVersion = module.grpcVersion();
         String quarkusGrpcVersion = module.quarkusGrpcVersion();
@@ -454,7 +455,7 @@ public class QuarkusBuildHelper {
     private record GAV(String groupId, String artifactId, String version) {}
 
     private static GAV parseGAVFromM2Path(String jarPath) {
-        String m2 = System.getProperty("user.home") + "/.m2/repository/";
+        String m2 = LocalRepository.prefix();
         if (!jarPath.startsWith(m2)) return null;
         String relative = jarPath.substring(m2.length());
         int lastSlash = relative.lastIndexOf('/');

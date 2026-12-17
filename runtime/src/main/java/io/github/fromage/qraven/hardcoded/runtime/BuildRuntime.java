@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.LocalRepository;
 import io.github.fromage.qraven.hardcoded.AtomicFiles;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -819,8 +820,7 @@ public class BuildRuntime {
         }
 
         for (String pluginJar : compilerPlugins) {
-            String resolved = pluginJar.startsWith("$HOME/")
-                    ? System.getProperty("user.home") + pluginJar.substring(5) : pluginJar;
+            String resolved = ModuleBuild.resolvePath(pluginJar);
             if (Files.exists(Path.of(resolved))) {
                 String mismatch = kotlinPluginMismatch(Path.of(resolved).getFileName().toString(),
                         org.jetbrains.kotlin.config.KotlinCompilerVersion.VERSION);
@@ -1037,7 +1037,7 @@ public class BuildRuntime {
         if (mutinyPluginScript != null) return mutinyPluginScript;
         synchronized (this) {
             if (mutinyPluginScript != null) return mutinyPluginScript;
-            Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
+            Path m2 = LocalRepository.path();
             mutinyPluginScript = createMutinyPluginScript(m2, classpath);
             return mutinyPluginScript;
         }
@@ -1257,7 +1257,7 @@ public class BuildRuntime {
 
     public void install(Path jarFile, Path pomFile, String groupId, String artifactId,
                         String version, String packaging) {
-        Path localRepo = Path.of(System.getProperty("user.home"), ".m2", "repository");
+        Path localRepo = LocalRepository.path();
         Path artifactDir = localRepo
                 .resolve(groupId.replace('.', '/'))
                 .resolve(artifactId)
@@ -1279,7 +1279,7 @@ public class BuildRuntime {
     /** Installs a file next to the module's POM as {@code <artifactId>-<version>.<extension>}. */
     public void installAttached(Path file, String groupId, String artifactId,
                                 String version, String extension) {
-        Path artifactDir = Path.of(System.getProperty("user.home"), ".m2", "repository")
+        Path artifactDir = LocalRepository.path()
                 .resolve(groupId.replace('.', '/'))
                 .resolve(artifactId)
                 .resolve(version);
@@ -1294,7 +1294,7 @@ public class BuildRuntime {
 
     public void installClassified(Path jarFile, String groupId, String artifactId,
                                    String version, String classifier) {
-        Path localRepo = Path.of(System.getProperty("user.home"), ".m2", "repository");
+        Path localRepo = LocalRepository.path();
         Path artifactDir = localRepo
                 .resolve(groupId.replace('.', '/'))
                 .resolve(artifactId)
