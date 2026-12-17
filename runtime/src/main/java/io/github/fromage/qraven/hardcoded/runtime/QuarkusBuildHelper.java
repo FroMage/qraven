@@ -25,6 +25,31 @@ import io.quarkus.paths.PathList;
 
 public class QuarkusBuildHelper {
 
+    /** Upper bound on substitutions for one value; only reachable through self-referencing properties. */
+    private static final int MAX_EXPANSIONS = 1000;
+
+    /**
+     * Expands {@code ${name}} from system properties (missing ones become empty, resolved values are
+     * re-expanded). Fails with the offending property name if expansion does not terminate.
+     */
+    public static String expandProperties(String val) {
+        String resolved = val;
+        int start;
+        int count = 0;
+        while ((start = resolved.indexOf("${")) >= 0) {
+            int end = resolved.indexOf("}", start);
+            if (end < 0) break;
+            String propName = resolved.substring(start + 2, end);
+            if (++count > MAX_EXPANSIONS) {
+                throw new IllegalStateException("Cannot expand '" + val + "': property '" + propName
+                        + "' appears to reference itself (more than " + MAX_EXPANSIONS + " substitutions)");
+            }
+            String propVal = System.getProperty(propName, "");
+            resolved = resolved.substring(0, start) + propVal + resolved.substring(end + 1);
+        }
+        return resolved;
+    }
+
     private static CuratedApplication bootstrap(ModuleBuild module, List<ModuleBuild> reactorDeps) throws Exception {
         ApplicationModelBuilder modelBuilder = new ApplicationModelBuilder();
 
@@ -75,15 +100,7 @@ public class QuarkusBuildHelper {
             String val = e.getValue();
             if (val.contains("${")) {
                 // Resolve Maven-style property expressions from system properties
-                String resolved = val;
-                int start;
-                while ((start = resolved.indexOf("${")) >= 0) {
-                    int end = resolved.indexOf("}", start);
-                    if (end < 0) break;
-                    String propName = resolved.substring(start + 2, end);
-                    String propVal = System.getProperty(propName, "");
-                    resolved = resolved.substring(0, start) + propVal + resolved.substring(end + 1);
-                }
+                String resolved = expandProperties(val);
                 if (!resolved.isEmpty()) {
                     buildSystemProps.put(e.getKey(), resolved);
                 }
