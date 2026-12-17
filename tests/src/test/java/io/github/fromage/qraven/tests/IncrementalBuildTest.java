@@ -13,6 +13,7 @@ import java.io.InputStreamReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -82,8 +83,8 @@ class IncrementalBuildTest {
         Path sourceFile = projectDir.resolve("src/main/java/com/test/Hello.java");
         String original = Files.readString(sourceFile);
         try {
-            Thread.sleep(1100);
             Files.writeString(sourceFile, original);
+            Files.setLastModifiedTime(sourceFile, FileTime.fromMillis(System.currentTimeMillis() + 5000));
 
             String output = runBuild(buildJar, projectDir, "-i");
             assertThat(output).doesNotContain("0 to rebuild");
@@ -102,8 +103,8 @@ class IncrementalBuildTest {
         Path coreSource = projectDir.resolve("core/src/main/java/com/test/core/CoreUtil.java");
         String original = Files.readString(coreSource);
         try {
-            Thread.sleep(1100);
             Files.writeString(coreSource, original);
+            Files.setLastModifiedTime(coreSource, FileTime.fromMillis(System.currentTimeMillis() + 5000));
 
             String output = runBuild(buildJar, projectDir, "-i");
             assertThat(output).doesNotContain("0 to rebuild");

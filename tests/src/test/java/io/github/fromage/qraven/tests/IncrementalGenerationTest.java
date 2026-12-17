@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -107,10 +108,19 @@ class IncrementalGenerationTest {
         return files;
     }
 
+    /**
+     * Makes {@code file} clearly newer than everything the earlier runs wrote, instead of sleeping to get a
+     * distinct modification time.
+     */
+    private static void markNewer(Path file) throws IOException {
+        Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() + 5000));
+    }
+
     private static void edit(Path pom, String from, String to) throws IOException {
         String text = Files.readString(pom);
         assertThat(text).as("the pom to edit contains %s", from).contains(from);
         Files.writeString(pom, text.replace(from, to));
+        markNewer(pom);
     }
 
     private static final String OPENTEST4J = """
@@ -131,6 +141,7 @@ class IncrementalGenerationTest {
         } else {
             Files.writeString(pom, text.replace("</project>", "<dependencies>\n" + dependency + "</dependencies>\n</project>"));
         }
+        markNewer(pom);
     }
 
     /**
@@ -142,8 +153,7 @@ class IncrementalGenerationTest {
         Run first = cli(project);
         assertThat(first.exit()).as(first.output()).isZero();
 
-        // poms are compared with the time build.jar was written, so make sure the edit is newer
-        Thread.sleep(1100);
+        // poms are compared with the time build.jar was written: the edits make the poms they touch newer
         edit.apply(project);
 
         Run incremental = cli(project, "-i");
@@ -200,8 +210,12 @@ class IncrementalGenerationTest {
         Path project = copyProject("multi-module", tmp.resolve("project"));
         assertThat(cli(project).exit()).isZero();
         Map<String, String> before = snapshot(project);
-        Thread.sleep(1100);
-        Files.writeString(project.resolve("util/pom.xml"), Files.readString(project.resolve("util/pom.xml")));
+        Path util = project.resolve("util/pom.xml");
+        Files.writeString(util, Files.readString(util));
+        // the pom is newer than build.jar, but not in the future: build.jar written by the next run must be newer
+        Files.setLastModifiedTime(project.resolve("target/qraven/build.jar"),
+                FileTime.fromMillis(System.currentTimeMillis() - 60_000));
+        Files.setLastModifiedTime(util, FileTime.fromMillis(System.currentTimeMillis() - 30_000));
 
         Run touched = cli(project, "-i");
 
@@ -278,7 +292,6 @@ class IncrementalGenerationTest {
     void aDifferentEnvironment_fallsBackToFullGeneration(@TempDir Path tmp) throws Exception {
         Path project = copyProject("multi-module", tmp.resolve("project"));
         assertThat(cli(project).exit()).isZero();
-        Thread.sleep(1100);
         addDependency(project.resolve("util/pom.xml"), OPENTEST4J);
 
         // a -D can change how poms are interpolated and which profiles are active
@@ -293,7 +306,6 @@ class IncrementalGenerationTest {
     void anUnresolvableDependency_failsLikeAFullGenerationAndRecovers(@TempDir Path tmp) throws Exception {
         Path project = copyProject("multi-module", tmp.resolve("project"));
         assertThat(cli(project).exit()).isZero();
-        Thread.sleep(1100);
         Path pom = project.resolve("util/pom.xml");
         String original = Files.readString(pom);
         addDependency(pom, """
@@ -310,8 +322,8 @@ class IncrementalGenerationTest {
         assertThat(failed.output()).contains("com.test.nonexistent:missing:jar:1.2.3");
 
         // the failed attempt must not leave a state that describes files it did not finish writing
-        Thread.sleep(1100);
         Files.writeString(pom, original);
+        markNewer(pom);
         Run recovered = cli(project, "-i");
         assertThat(recovered.exit()).as(recovered.output()).isZero();
         Map<String, String> incremental = snapshot(project);
@@ -331,8 +343,8 @@ class IncrementalGenerationTest {
         assertThat(cli(project).exit()).isZero();
         Path flattened = project.resolve("target/qraven/flattened-poms/test-bom-1.0.0.pom");
         assertThat(flattened).exists();
+        Files.setLastModifiedTime(flattened, FileTime.fromMillis(System.currentTimeMillis() - 10_000));
         var before = Files.getLastModifiedTime(flattened);
-        Thread.sleep(1100);
 
         assertThat(cli(project, "-fg").exit()).isZero();
 
@@ -345,8 +357,8 @@ class IncrementalGenerationTest {
         assertThat(cli(project).exit()).isZero();
         Path flattened = project.resolve("target/qraven/flattened-poms/test-bom-1.0.0.pom");
         String content = Files.readString(flattened);
+        Files.setLastModifiedTime(flattened, FileTime.fromMillis(System.currentTimeMillis() - 10_000));
         var before = Files.getLastModifiedTime(flattened);
-        Thread.sleep(1100);
         edit(project.resolve("bom/pom.xml"), "<zed.version>2.0</zed.version>", "<zed.version>2.5</zed.version>");
 
         assertThat(cli(project, "-fg").exit()).isZero();
@@ -382,7 +394,6 @@ class IncrementalGenerationTest {
         Path project = copyProject("multi-module", tmp.resolve("project"));
         assertThat(cli(project).exit()).isZero();
         assertThat(GeneratedModules.ids(project.resolve("target/qraven"))).contains("com.test:app");
-        Thread.sleep(1100);
         // the module's directory stays, it is just no longer part of the build
         edit(project.resolve("pom.xml"), "<module>app</module>", "");
 
@@ -401,7 +412,6 @@ class IncrementalGenerationTest {
     void deletingAModulesDirectory_leavesNothingOfIt(@TempDir Path tmp) throws Exception {
         Path project = copyProject("multi-module", tmp.resolve("project"));
         assertThat(cli(project).exit()).isZero();
-        Thread.sleep(1100);
         edit(project.resolve("pom.xml"), "<module>app</module>", "");
         try (var walk = Files.walk(project.resolve("app"))) {
             for (Path p : (Iterable<Path>) walk.sorted(java.util.Comparator.reverseOrder())::iterator) {
@@ -422,7 +432,6 @@ class IncrementalGenerationTest {
         Path project = copyProject("multi-module", tmp.resolve("project"));
         Run first = cli(project, "+build", "-i");
         assertThat(first.exit()).as(first.output()).isZero();
-        Thread.sleep(1100);
         edit(project.resolve("pom.xml"), "<module>app</module>", "");
 
         Run build = cli(project, "+build", "-i");

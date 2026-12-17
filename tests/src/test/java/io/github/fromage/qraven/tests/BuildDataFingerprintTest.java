@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -94,6 +95,23 @@ class BuildDataFingerprintTest {
         return root;
     }
 
+    /**
+     * Makes what the earlier builds wrote clearly older than the edit that follows, instead of sleeping to get a
+     * distinct mtime. The edit is then newer, and what the next build writes is newer again.
+     */
+    private static void ageBuildOutputs(Path project) throws IOException {
+        FileTime past = FileTime.fromMillis(System.currentTimeMillis() - 60_000);
+        for (Path root : List.of(project, Path.of(System.getProperty("user.home"), ".m2/repository/com/test/fingerprint"))) {
+            if (Files.isDirectory(root)) {
+                try (var walk = Files.walk(root)) {
+                    for (Path p : (Iterable<Path>) walk::iterator) {
+                        Files.setLastModifiedTime(p, past);
+                    }
+                }
+            }
+        }
+    }
+
     private static void addDependency(Path pom) throws IOException {
         Files.writeString(pom, Files.readString(pom).replace("</project>", """
                 <dependencies>
@@ -133,7 +151,7 @@ class BuildDataFingerprintTest {
     void aPomChange_rebuildsThatModuleOnly(@TempDir Path tmp) throws Exception {
         Path project = project(tmp);
         build(project);
-        Thread.sleep(1100);
+        ageBuildOutputs(project);
         addDependency(project.resolve("other/pom.xml"));
 
         Run run = build(project);
@@ -147,7 +165,7 @@ class BuildDataFingerprintTest {
     void aPomChange_rebuildsTheDependentsToo(@TempDir Path tmp) throws Exception {
         Path project = project(tmp);
         build(project);
-        Thread.sleep(1100);
+        ageBuildOutputs(project);
         addDependency(project.resolve("base/pom.xml"));
 
         Run run = build(project);
@@ -176,10 +194,10 @@ class BuildDataFingerprintTest {
         build(project);
         Path pom = project.resolve("other/pom.xml");
         String original = Files.readString(pom);
-        Thread.sleep(1100);
+        ageBuildOutputs(project);
         addDependency(pom);
         build(project);
-        Thread.sleep(1100);
+        ageBuildOutputs(project);
         Files.writeString(pom, original);
 
         Run reverted = build(project);
@@ -192,7 +210,7 @@ class BuildDataFingerprintTest {
     void aParentPomChange_rebuildsTheModulesThatInheritIt(@TempDir Path tmp) throws Exception {
         Path project = project(tmp);
         build(project);
-        Thread.sleep(1100);
+        ageBuildOutputs(project);
         // the children's own poms are untouched, but their compiler arguments change
         Path parent = project.resolve("pom.xml");
         Files.writeString(parent, Files.readString(parent).replace(
