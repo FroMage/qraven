@@ -3,11 +3,11 @@ name: Assign Milestone
 # Puts merged PRs, the issues they fix and closed issues in the milestone of the next release, which is the version
 # of the root pom without -SNAPSHOT (the release workflow creates the milestone that follows).
 #
-# This runs in the context of the base branch and never checks out or runs PR code, so it is safe to use
-# pull_request_target to get a write token on fork PRs.
+# Merged PRs are found from the push to main that merges them rather than from a pull_request_target event, which
+# does not start in this repository. The token of a push has write access whatever fork the PR comes from, and no
+# PR code is ever checked out or run.
 on:
-  pull_request_target:
-    types: [ closed ]
+  push:
     branches: [ main ]
   issues:
     types: [ closed ]
@@ -25,10 +25,8 @@ concurrency:
 jobs:
   assign-milestone:
     name: Assign milestone
-    # PRs: only the merged ones. Issues: not the ones closed as "not planned", which will not be in any release.
-    if: >-
-      ${{ (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true)
-      || (github.event_name == 'issues' && github.event.issue.state_reason != 'not_planned') }}
+    # Issues closed as "not planned" will not be in any release
+    if: ${{ github.event_name == 'push' || github.event.issue.state_reason != 'not_planned' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -65,47 +63,46 @@ jobs:
           fi
           echo "title=$milestone" >> "$GITHUB_OUTPUT"
 
-      - name: Assign the milestone to the PR
-        if: ${{ steps.milestone.outputs.title != '' && github.event_name == 'pull_request_target' }}
+      - name: Assign the milestone to the merged PRs and the issues they fix
+        if: ${{ steps.milestone.outputs.title != '' && github.event_name == 'push' }}
         env:
           MILESTONE: ${{ steps.milestone.outputs.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          current=$(gh pr view "$PR_NUMBER" --json milestone --jq '.milestone.title // ""')
-          if [ -n "$current" ]; then
-            echo "PR #$PR_NUMBER already has milestone '$current', leaving it alone"
-          else
-            gh pr edit "$PR_NUMBER" --milestone "$MILESTONE"
-          fi
-
-      - name: Assign the milestone to the issues fixed by the PR
-        if: ${{ steps.milestone.outputs.title != '' && github.event_name == 'pull_request_target' }}
-        env:
-          MILESTONE: ${{ steps.milestone.outputs.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.sha }}
         run: |
           owner="${GH_REPO%%/*}"
           repo="${GH_REPO##*/}"
-          # Issues linked via "Fixes #123" / "Closes #123" etc. or the sidebar
-          issues=$(gh api graphql \
-            -F owner="$owner" -F repo="$repo" -F pr="$PR_NUMBER" \
-            -f query='
-              query($owner: String!, $repo: String!, $pr: Int!) {
-                repository(owner: $owner, name: $repo) {
-                  pullRequest(number: $pr) {
-                    closingIssuesReferences(first: 50) {
-                      nodes { number repository { nameWithOwner } milestone { title } }
+          # The PR(s) merged by this push, which is none for a commit pushed directly
+          prs=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" \
+            --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number')
+          for pr in $prs; do
+            current=$(gh pr view "$pr" --json milestone --jq '.milestone.title // ""')
+            if [ -n "$current" ]; then
+              echo "PR #$pr already has milestone '$current', leaving it alone"
+            else
+              echo "Setting milestone '$MILESTONE' on PR #$pr"
+              gh pr edit "$pr" --milestone "$MILESTONE"
+            fi
+            # Issues linked via "Fixes #123" / "Closes #123" etc. or the sidebar
+            issues=$(gh api graphql \
+              -F owner="$owner" -F repo="$repo" -F pr="$pr" \
+              -f query='
+                query($owner: String!, $repo: String!, $pr: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $pr) {
+                      closingIssuesReferences(first: 50) {
+                        nodes { number repository { nameWithOwner } milestone { title } }
+                      }
                     }
                   }
-                }
-              }' \
-            --jq ".data.repository.pullRequest.closingIssuesReferences.nodes[]
-                   | select(.repository.nameWithOwner == \"$GH_REPO\")
-                   | select(.milestone == null)
-                   | .number")
-          for issue in $issues; do
-            echo "Setting milestone '$MILESTONE' on issue #$issue"
-            gh issue edit "$issue" --milestone "$MILESTONE"
+                }' \
+              --jq ".data.repository.pullRequest.closingIssuesReferences.nodes[]
+                     | select(.repository.nameWithOwner == \"$GH_REPO\")
+                     | select(.milestone == null)
+                     | .number")
+            for issue in $issues; do
+              echo "Setting milestone '$MILESTONE' on issue #$issue"
+              gh issue edit "$issue" --milestone "$MILESTONE"
+            done
           done
 
       - name: Assign the milestone to the closed issue
