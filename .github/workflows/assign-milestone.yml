@@ -1,0 +1,122 @@
+name: Assign Milestone
+
+# Puts merged PRs, the issues they fix and closed issues in the milestone of the next release, which is the version
+# of the root pom without -SNAPSHOT (the release workflow creates the milestone that follows).
+#
+# This runs in the context of the base branch and never checks out or runs PR code, so it is safe to use
+# pull_request_target to get a write token on fork PRs.
+on:
+  pull_request_target:
+    types: [ closed ]
+    branches: [ main ]
+  issues:
+    types: [ closed ]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+# Two runs creating the same milestone at once would make the second one fail
+concurrency:
+  group: assign-milestone
+  cancel-in-progress: false
+
+jobs:
+  assign-milestone:
+    name: Assign milestone
+    # PRs: only the merged ones. Issues: not the ones closed as "not planned", which will not be in any release.
+    if: >-
+      ${{ (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true)
+      || (github.event_name == 'issues' && github.event.issue.state_reason != 'not_planned') }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Checkout the default branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: pom.xml
+          sparse-checkout-cone-mode: false
+
+      - name: Determine the milestone, creating it if needed
+        id: milestone
+        run: |
+          # <version> follows the artifactId of the root pom, e.g. 1.12-SNAPSHOT, and the milestone is named 1.12
+          version=$(grep -m1 -A1 '<artifactId>qraven-parent</artifactId>' pom.xml \
+            | sed -nE 's#.*<version>([^<]+)</version>.*#\1#p')
+          milestone="${version%-SNAPSHOT}"
+          # The milestone is interpolated in a jq filter below, make sure it is a plain version
+          if ! [[ "$milestone" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+            echo "::error::Could not read the version from pom.xml"
+            exit 1
+          fi
+          state=$(gh api "repos/$GH_REPO/milestones?state=all&per_page=100" --paginate \
+            --jq ".[] | select(.title == \"$milestone\") | .state")
+          if [ -z "$state" ]; then
+            echo "Creating milestone '$milestone'"
+            # a concurrent run may have created it in the meantime, which is fine
+            gh api "repos/$GH_REPO/milestones" -f title="$milestone" >/dev/null || true
+          elif [ "$state" = "closed" ]; then
+            echo "::warning::Milestone '$milestone' is closed (already released?), not assigning"
+            exit 0
+          fi
+          echo "title=$milestone" >> "$GITHUB_OUTPUT"
+
+      - name: Assign the milestone to the PR
+        if: ${{ steps.milestone.outputs.title != '' && github.event_name == 'pull_request_target' }}
+        env:
+          MILESTONE: ${{ steps.milestone.outputs.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          current=$(gh pr view "$PR_NUMBER" --json milestone --jq '.milestone.title // ""')
+          if [ -n "$current" ]; then
+            echo "PR #$PR_NUMBER already has milestone '$current', leaving it alone"
+          else
+            gh pr edit "$PR_NUMBER" --milestone "$MILESTONE"
+          fi
+
+      - name: Assign the milestone to the issues fixed by the PR
+        if: ${{ steps.milestone.outputs.title != '' && github.event_name == 'pull_request_target' }}
+        env:
+          MILESTONE: ${{ steps.milestone.outputs.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          owner="${GH_REPO%%/*}"
+          repo="${GH_REPO##*/}"
+          # Issues linked via "Fixes #123" / "Closes #123" etc. or the sidebar
+          issues=$(gh api graphql \
+            -F owner="$owner" -F repo="$repo" -F pr="$PR_NUMBER" \
+            -f query='
+              query($owner: String!, $repo: String!, $pr: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $pr) {
+                    closingIssuesReferences(first: 50) {
+                      nodes { number repository { nameWithOwner } milestone { title } }
+                    }
+                  }
+                }
+              }' \
+            --jq ".data.repository.pullRequest.closingIssuesReferences.nodes[]
+                   | select(.repository.nameWithOwner == \"$GH_REPO\")
+                   | select(.milestone == null)
+                   | .number")
+          for issue in $issues; do
+            echo "Setting milestone '$MILESTONE' on issue #$issue"
+            gh issue edit "$issue" --milestone "$MILESTONE"
+          done
+
+      - name: Assign the milestone to the closed issue
+        if: ${{ steps.milestone.outputs.title != '' && github.event_name == 'issues' }}
+        env:
+          MILESTONE: ${{ steps.milestone.outputs.title }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          current=$(gh issue view "$ISSUE_NUMBER" --json milestone --jq '.milestone.title // ""')
+          if [ -n "$current" ]; then
+            echo "Issue #$ISSUE_NUMBER already has milestone '$current', leaving it alone"
+          else
+            gh issue edit "$ISSUE_NUMBER" --milestone "$MILESTONE"
+          fi
