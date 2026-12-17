@@ -278,7 +278,6 @@ public class QravenCli {
         }
         System.out.println();
 
-        DependencyResolver resolver = new DependencyResolver();
         Path buildJar = outputDir.resolve("build.jar");
         Path bootstrapJar = outputDir.resolve("bootstrap.jar");
         boolean needsBootstrapRun = false;
@@ -294,6 +293,7 @@ public class QravenCli {
 
         if (shouldGenerate) {
             System.out.println("Regenerating: " + regenReason + " (" + regenCheckMs + "ms)");
+            DependencyResolver resolver = new DependencyResolver();
             long totalStart = System.currentTimeMillis();
 
             PhaseTimings timings = new PhaseTimings();

@@ -117,6 +117,19 @@ class CliTest {
         return new CliResult(p.waitFor(), output);
     }
 
+    @Test
+    void secondRun_skipsGenerationAndRegenerationOutputIsUnchanged(@TempDir Path dir) throws Exception {
+        // pins the output of both paths: generation (resolver needed) and the up-to-date no-op (resolver not needed)
+        writePom(dir, "noop-app", "");
+        CliResult first = runCli(dir, "--no-build");
+        assertThat(first.exit()).as(first.output()).isZero();
+        assertThat(first.output()).contains("Regenerating:").contains("Compile cache:").contains("Packaged build.jar");
+        CliResult second = runCli(dir, "--no-build");
+        assertThat(second.exit()).as(second.output()).isZero();
+        assertThat(second.output()).contains("Build files up to date, skipping generation")
+                .doesNotContain("Regenerating:").doesNotContain("Compile cache:");
+    }
+
     private static void writePom(Path dir, String artifactId, String modulesAndDeps) throws Exception {
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("pom.xml"), """

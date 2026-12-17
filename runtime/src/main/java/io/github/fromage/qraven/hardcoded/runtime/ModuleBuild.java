@@ -609,8 +609,7 @@ public abstract class ModuleBuild {
                         || generatedAntlrDir != null || hasGenSources || !addedSourceRoots.isEmpty()) {
                     List<String> apPaths = resolvedAnnotationProcessorPaths();
                     String compilePhase = apPaths.isEmpty() ? "compile" : "compile+apt";
-                    int sourceCount = countSources();
-                    if (progress != null) progress.phaseChanged(threadIdx, artifactId(), compilePhase, sourceCount);
+                    if (progress != null) progress.phaseChanged(threadIdx, artifactId(), compilePhase, countSources());
                     t = System.currentTimeMillis();
                     List<Path> extraDirs = new ArrayList<>();
                     if (generatedProtoDir != null) {
