@@ -175,7 +175,7 @@ public class DependencyResolver {
     }
 
     public DependencyResolver() {
-        this(Path.of(System.getProperty("user.home"), ".m2", "repository"), null);
+        this(io.github.fromage.qraven.hardcoded.LocalRepository.path(), null);
     }
 
     /** @param repos the remote repositories, or null for the default ones (a test hook) */

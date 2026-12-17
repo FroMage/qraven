@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.LocalRepository;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -315,9 +316,13 @@ public class MavenPluginDescriptorGenerator {
         int artifactIdx = normalized.lastIndexOf("/" + artifactId + "/" + version + "/");
         if (artifactIdx < 0) return null;
         String prefix = normalized.substring(0, artifactIdx);
+        String localRepo = LocalRepository.prefix().replace('\\', '/');
         int repoIdx = prefix.lastIndexOf("/repository/");
         String groupPath;
-        if (repoIdx >= 0) {
+        if ((prefix + "/").startsWith(localRepo)) {
+            groupPath = (prefix + "/").substring(localRepo.length());
+            if (groupPath.endsWith("/")) groupPath = groupPath.substring(0, groupPath.length() - 1);
+        } else if (repoIdx >= 0) {
             groupPath = prefix.substring(repoIdx + "/repository/".length());
         } else {
             groupPath = prefix;

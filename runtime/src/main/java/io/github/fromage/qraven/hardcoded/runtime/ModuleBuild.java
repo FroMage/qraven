@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.LocalRepository;
 import io.github.fromage.qraven.hardcoded.ClasspathKeys;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -56,7 +57,7 @@ public abstract class ModuleBuild {
         if (path.startsWith("$HOME/")) {
             return HOME + path.substring(5);
         }
-        return path;
+        return LocalRepository.resolve(path);
     }
 
     static List<String> resolvePaths(List<String> paths) {
@@ -1208,7 +1209,7 @@ public abstract class ModuleBuild {
         copyResources();
         Path generated = new PlatformDescriptorGenerator(platformDescriptor(), groupId(), artifactId(), version(),
                 runtime.getProjectRoot().resolve(baseDir()), targetDir(),
-                Path.of(System.getProperty("user.home"), ".m2", "repository")).generate();
+                LocalRepository.path()).generate();
         if (generated == null) {
             return;
         }
@@ -1555,7 +1556,7 @@ public abstract class ModuleBuild {
     }
 
     Path installedArtifactPath() {
-        Path localRepo = Path.of(System.getProperty("user.home"), ".m2", "repository");
+        Path localRepo = LocalRepository.path();
         String ext = "pom".equals(packaging()) ? ".pom" : ".jar";
         return localRepo
                 .resolve(groupId().replace('.', '/'))
@@ -1793,8 +1794,7 @@ public abstract class ModuleBuild {
     }
 
     private static String extractGA(String jarPath) {
-        String home = System.getProperty("user.home");
-        String m2 = home + "/.m2/repository/";
+        String m2 = LocalRepository.prefix();
         if (!jarPath.startsWith(m2)) return null;
         String relative = jarPath.substring(m2.length());
         int lastSlash = relative.lastIndexOf('/');

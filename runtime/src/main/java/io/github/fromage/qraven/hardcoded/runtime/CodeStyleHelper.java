@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.LocalRepository;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -96,7 +97,7 @@ public class CodeStyleHelper {
                 }
             }
         } else {
-            Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
+            Path m2 = LocalRepository.path();
             addJarUrl(urls, m2, "org.eclipse.jdt", "org.eclipse.jdt.core");
             addJarUrl(urls, m2, "org.eclipse.jdt", "ecj");
             addJarUrl(urls, m2, "org.eclipse.platform", "org.eclipse.text");
@@ -383,7 +384,7 @@ public class CodeStyleHelper {
                 }
             }
         } else {
-            Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
+            Path m2 = LocalRepository.path();
             addJarUrl(urls, m2, "com.facebook", "ktfmt");
             addJarUrl(urls, m2, "com.google.googlejavaformat", "google-java-format");
             addJarUrl(urls, m2, "com.google.guava", "guava");

@@ -1398,8 +1398,11 @@ public class PomParser {
                 return null;
             }
         }
-        String m2 = localRepoDir.toString();
         String home = System.getProperty("user.home");
+        String portable = LocalRepository.portable(jar.toString());
+        if (portable.startsWith(LocalRepository.TOKEN)) {
+            return portable;
+        }
         if (jar.toString().startsWith(home)) {
             return "$HOME" + jar.toString().substring(home.length());
         }
@@ -2043,7 +2046,7 @@ public class PomParser {
     }
 
     private static String[] parseGAVFromM2Path3(String jarPath) {
-        String m2 = System.getProperty("user.home") + "/.m2/repository/";
+        String m2 = LocalRepository.prefix();
         if (!jarPath.startsWith(m2)) return null;
         String relative = jarPath.substring(m2.length());
         int lastSlash = relative.lastIndexOf('/');
@@ -2336,7 +2339,7 @@ public class PomParser {
     }
 
     private String parseGAFromM2Path(String jarPath) {
-        String m2 = System.getProperty("user.home") + "/.m2/repository/";
+        String m2 = LocalRepository.prefix();
         if (!jarPath.startsWith(m2)) return null;
         String relative = jarPath.substring(m2.length());
         int lastSlash = relative.lastIndexOf('/');

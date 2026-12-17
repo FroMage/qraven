@@ -143,6 +143,16 @@ The issue is created with `gh` if it is installed and logged in, otherwise a pre
 form is opened in your browser. GitHub offers no API to attach files to an issue, so the zip is
 written to `target/qraven/` and you are asked to drag it into the issue yourself.
 
+### Local repository
+
+Qraven reads dependencies from, and installs every module to, `~/.m2/repository`. `-Dmaven.repo.local=<dir>` (the flag Maven has, with the same meaning) uses another directory instead:
+
+```bash
+qraven -Dmaven.repo.local=/tmp/repo
+```
+
+It is used for everything: dependency resolution, `qraven-runtime` on the `build.jar` classpath, the installation of the modules, the banned dependency checks, the formatter and protoc tools, the platform descriptors. A leading `~` is expanded and a relative directory is made absolute. The flag is a system property, so it is part of the generation key: changing it regenerates, and `build.jar` must be run with the same `-Dmaven.repo.local` as the generation (`qraven` does it by itself). `qraven-runtime` must be in that repository (`mvn install -Dmaven.repo.local=...` or copy it from `~/.m2`). The `localRepository` of `settings.xml` is not read.
+
 ### Auto-generation
 
 Qraven automatically detects when regeneration is needed by comparing the `pom.xml` timestamps against `build.jar`. Generation is triggered when:
@@ -283,6 +293,7 @@ java -jar target/qraven/build.jar -pl my-module -am    # Build one module + deps
 java -jar target/qraven/build.jar -i                   # Incremental
 java -jar target/qraven/build.jar --no-kotlin           # Skip Kotlin modules
 java -jar target/qraven/build.jar -DskipTests           # Skip tests
+java -jar target/qraven/build.jar -Dmaven.repo.local=/tmp/repo   # Same value as at generation
 ```
 
 `build.jar` reads the modules to build from `target/qraven/state.cbor`, so it has to stay next to the state generation wrote for it.

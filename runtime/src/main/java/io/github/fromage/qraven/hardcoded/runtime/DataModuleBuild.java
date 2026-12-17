@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.LocalRepository;
 import io.github.fromage.qraven.hardcoded.ModuleInfo;
 
 import java.nio.charset.StandardCharsets;
@@ -266,12 +267,17 @@ public final class DataModuleBuild extends ModuleBuild {
         addedSourceDirs = List.copyOf(m.getAddedSourceDirs());
     }
 
-    /** The paths below the home directory are written with $HOME, which the build resolves again. */
+    /**
+     * The paths below the local repository are written with $M2 and the others below the home directory with $HOME,
+     * which the build resolves again.
+     */
     private static List<String> portable(Collection<String> paths) {
         String home = System.getProperty("user.home");
+        String m2 = LocalRepository.prefix();
         List<String> result = new ArrayList<>(paths.size());
         for (String p : paths) {
-            result.add(p.startsWith(home + "/") ? "$HOME" + p.substring(home.length()) : p);
+            result.add(p.startsWith(m2) ? LocalRepository.TOKEN + "/" + p.substring(m2.length())
+                    : p.startsWith(home + "/") ? "$HOME" + p.substring(home.length()) : p);
         }
         return List.copyOf(result);
     }

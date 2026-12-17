@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.LocalRepository;
 import io.quarkus.maven.capabilities.CapabilitiesConfig;
 import io.quarkus.maven.capabilities.CapabilityConfig;
 import io.quarkus.maven.dependency.ArtifactCoords;
@@ -181,7 +182,7 @@ public class ExtensionDescriptorHelper {
             @Override
             public Path resolveArtifact(String g, String a, String classifier,
                                         String type, String ver) {
-                Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
+                Path m2 = LocalRepository.path();
                 String ext = "jar".equals(type) ? "jar" : type;
                 String fileName = classifier != null && !classifier.isEmpty()
                         ? a + "-" + ver + "-" + classifier + "." + ext
@@ -257,7 +258,7 @@ public class ExtensionDescriptorHelper {
             deploymentKeys.add(dc.getGroupId() + ":" + dc.getArtifactId());
         }
 
-        Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
+        Path m2 = LocalRepository.path();
 
         for (ExtensionDescriptorGenerator.DepNode child : runtimeChildren) {
             String ga = child.getGroupId() + ":" + child.getArtifactId();
@@ -301,7 +302,7 @@ public class ExtensionDescriptorHelper {
     private record GavFromPath(String groupId, String artifactId, String version) {}
 
     private static GavFromPath parseGavFromM2Path(String jarPath) {
-        String m2 = System.getProperty("user.home") + "/.m2/repository/";
+        String m2 = LocalRepository.prefix();
         if (!jarPath.startsWith(m2)) return null;
         String relative = jarPath.substring(m2.length());
         int lastSlash = relative.lastIndexOf('/');

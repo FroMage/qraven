@@ -1,0 +1,5 @@
+<bannedDependencies>
+    <excludes>
+        <exclude>org.apache.commons:commons-lang3</exclude>
+    </excludes>
+</bannedDependencies>

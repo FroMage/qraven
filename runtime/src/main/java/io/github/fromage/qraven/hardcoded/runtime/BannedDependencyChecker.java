@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.LocalRepository;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -56,7 +57,7 @@ public class BannedDependencyChecker {
 
     public List<String> check(List<String> classpathEntries) {
         List<String> violations = new ArrayList<>();
-        String m2 = System.getProperty("user.home") + "/.m2/repository/";
+        String m2 = LocalRepository.prefix();
         for (String entry : classpathEntries) {
             if (!entry.startsWith(m2)) continue;
             String relative = entry.substring(m2.length());
