@@ -13,6 +13,37 @@
     <description>Qraven Runtime - compilation, packaging, and Quarkus augmentation engine</description>
     <url>https://github.com/FroMage/qraven</url>
 
+    <!-- Pins what the Quarkus artifacts pull in transitively with diverging versions to the one that is resolved
+         today, so that every path to them agrees (enforcer dependencyConvergence) and a new Quarkus version
+         cannot silently skew them. Jackson 2 in particular: jackson-annotations was 2.21 (coming from the
+         Jackson 3 databind) next to the 2.22.x databind. The jackson-bom aligns annotations with the rest. -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${jackson2.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.smallrye</groupId>
+                <artifactId>jandex</artifactId>
+                <version>${jandex.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>commons-io</groupId>
+                <artifactId>commons-io</artifactId>
+                <version>${commons-io.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jboss.logging</groupId>
+                <artifactId>jboss-logging</artifactId>
+                <version>${jboss-logging.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
         <dependency>
             <groupId>io.github.fromage.qraven</groupId>
