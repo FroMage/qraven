@@ -6,4 +6,6 @@ public abstract class OutsideBase extends AbstractMojo {
     protected String outside;
     @Parameter(required = true)
     protected String outsideRequired;
+    @Parameter(property = "fx.names")
+    protected String[] names;
 }

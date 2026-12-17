@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 
 import org.jboss.jandex.AnnotationInstance;
 import org.jboss.jandex.AnnotationValue;
+import org.jboss.jandex.ArrayType;
 import org.jboss.jandex.ClassInfo;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.FieldInfo;
@@ -275,9 +276,14 @@ public class MavenPluginDescriptorGenerator {
     }
 
     private static String fieldTypeName(FieldInfo field) {
-        Type type = field.type();
-        if (type.kind() == Type.Kind.PARAMETERIZED_TYPE) {
-            return type.asParameterizedType().name().toString();
+        return typeName(field.type());
+    }
+
+    /** The type as maven-plugin-plugin writes it: generics erased, arrays as {@code java.lang.String[]}. */
+    private static String typeName(Type type) {
+        if (type.kind() == Type.Kind.ARRAY) {
+            ArrayType array = type.asArrayType();
+            return typeName(array.elementType()) + "[]".repeat(array.deepDimensions());
         }
         return type.name().toString();
     }

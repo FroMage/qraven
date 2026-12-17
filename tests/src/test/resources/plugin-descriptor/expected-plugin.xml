@@ -32,8 +32,22 @@
       <threadSafe>true</threadSafe>
       <parameters>
         <parameter>
+          <name>grid</name>
+          <type>int[][]</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
           <name>inside</name>
           <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>names</name>
+          <type>java.lang.String[]</type>
           <required>false</required>
           <editable>true</editable>
           <description></description>
@@ -77,7 +91,9 @@
         </parameter>
       </parameters>
       <configuration>
+        <grid implementation="int[][]">${fx.grid}</grid>
         <inside implementation="java.io.File" default-value="${project.build.directory}">${fx.inside}</inside>
+        <names implementation="java.lang.String[]">${fx.names}</names>
         <outside implementation="java.lang.String" default-value="yes">${fx.outside}</outside>
         <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
         <skip implementation="boolean" default-value="false">${fx.skip}</skip>
