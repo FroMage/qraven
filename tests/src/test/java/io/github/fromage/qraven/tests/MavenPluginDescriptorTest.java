@@ -5,13 +5,21 @@ import io.github.fromage.qraven.hardcoded.runtime.MavenPluginDescriptorGenerator
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NamedNodeMap;
+import org.w3c.dom.NodeList;
+
 import javax.tools.ToolProvider;
+import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
@@ -93,5 +101,77 @@ class MavenPluginDescriptorTest {
         String xml = Files.readString(classes.resolve("META-INF/maven/plugin.xml"));
         assertThat(xml).contains("<name>flag</name>", "${base.flag}", "default-value=\"true\"");
         assertThat(xml).contains("<name>skip</name>\n          <alias>acme.old-skip</alias>");
+    }
+
+    /**
+     * The descriptor for the fixture in test resources (parameters with alias/defaultValue/property/required/
+     * readonly/name, inherited from a superclass in the module and from one in a jar, components, @Execute)
+     * is compared with expected-plugin.xml, which was produced by maven-plugin-plugin 3.8.1 for the same sources.
+     */
+    @Test
+    void matchesMavenPluginPlugin(@TempDir Path tmp) throws Exception {
+        Path res = Path.of(getClass().getResource("/plugin-descriptor").toURI());
+        Path stubsOut = tmp.resolve("stubs-out");
+        compile(res.resolve("stubs"), stubsOut);
+        Path baseOut = tmp.resolve("base-out");
+        compile(res.resolve("base"), baseOut, stubsOut.toString());
+        Path baseJar = tmp.resolve("fx-base.jar");
+        try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(baseJar))) {
+            jar.putNextEntry(new JarEntry("base/OutsideBase.class"));
+            Files.copy(baseOut.resolve("base/OutsideBase.class"), (OutputStream) jar);
+            jar.closeEntry();
+        }
+        Path classes = tmp.resolve("classes");
+        compile(res.resolve("plug"), classes, stubsOut.toString(), baseJar.toString());
+
+        MavenPluginDescriptorGenerator.generate(classes, "acme", "fx-maven-plugin", "1.0", null, null,
+                List.of(stubsOut.toString(), baseJar.toString()));
+
+        Set<String> expected = flatten(res.resolve("expected-plugin.xml"));
+        Set<String> actual = flatten(classes.resolve("META-INF/maven/plugin.xml"));
+        assertThat(actual).isEqualTo(expected);
+    }
+
+    /**
+     * Known, out-of-scope differences with maven-plugin-plugin are dropped: executePhase, required*Version, the
+     * dependency list (derived from the m2 path), the empty mojo description and the empty configuration element
+     * of a parameter that has neither a property nor a default value.
+     */
+    private static Set<String> flatten(Path file) throws Exception {
+        Set<String> out = new TreeSet<>();
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+        flatten(doc.getDocumentElement(), "", out);
+        out.removeIf(s -> s.startsWith("/plugin/dependencies") || s.startsWith("/plugin/required")
+                || s.contains("/executePhase") || s.endsWith("/mojo[go]/description=")
+                || s.startsWith("/plugin/mojos/mojo[go]/configuration/outsideRequired"));
+        return out;
+    }
+
+    private static void flatten(Element e, String path, Set<String> out) {
+        String p = path + "/" + e.getTagName();
+        if (e.getTagName().equals("mojo")) {
+            p += "[" + e.getElementsByTagName("goal").item(0).getTextContent() + "]";
+        } else if (e.getTagName().equals("parameter") || e.getTagName().equals("requirement")) {
+            String key = e.getElementsByTagName("name").getLength() > 0
+                    ? e.getElementsByTagName("name").item(0).getTextContent()
+                    : e.getElementsByTagName("field-name").item(0).getTextContent();
+            p += "[" + key + "]";
+        }
+        NodeList children = e.getChildNodes();
+        boolean leaf = true;
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element c) {
+                leaf = false;
+                flatten(c, p, out);
+            }
+        }
+        if (leaf) {
+            StringBuilder attrs = new StringBuilder();
+            NamedNodeMap map = e.getAttributes();
+            for (int i = 0; i < map.getLength(); i++) {
+                attrs.append(' ').append(map.item(i).getNodeName()).append('=').append(map.item(i).getNodeValue());
+            }
+            out.add(p + attrs + "=" + e.getTextContent().trim());
+        }
     }
 }
