@@ -1,11 +1,13 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
 import io.github.fromage.qraven.hardcoded.ClasspathKeys;
+import io.github.fromage.qraven.hardcoded.ModuleInputs;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -1511,21 +1513,8 @@ public abstract class ModuleBuild {
         }
         try {
             long artifactMtime = Files.getLastModifiedTime(installedArtifact).toMillis();
-            for (JarExecution jar : jarExecutions()) {
-                if (newestMtime(classifierJarInput(jar)) > artifactMtime) return jar.classifier() + " jar inputs newer";
-            }
-            if (newestMtime(sourceDir()) > artifactMtime) return "sources newer";
-            if (hasKotlinSources() && newestMtime(kotlinSourceDir()) > artifactMtime) return "kotlin sources newer";
-            Path base = runtime.getProjectRoot().resolve(baseDir());
-            for (String[] rd : resourceDirs()) {
-                if (newestMtime(base.resolve(rd[0])) > artifactMtime) return "resources newer in " + rd[0];
-            }
-            if (hasProtobufSources() && newestMtime(protoSourceDir()) > artifactMtime) return "protobuf sources newer";
-            if (hasAntlrSources() && newestMtime(antlrSourceDir()) > artifactMtime) return "antlr sources newer";
-            if (hasTestJavaSources() && newestMtime(testSourceDir()) > artifactMtime) return "test sources newer";
-            if (hasTestKotlinSources() && newestMtime(testKotlinSourceDir()) > artifactMtime) return "test kotlin sources newer";
-            if (hasTestProtobufSources() && newestMtime(testProtoSourceDir()) > artifactMtime) return "test protobuf sources newer";
-            if (Files.getLastModifiedTime(pomFile()).toMillis() > artifactMtime) return "pom newer";
+            String inputsReason = moduleInputs().changedSince(artifactMtime);
+            if (inputsReason != null) return inputsReason;
             if (flattenedPomFile() != null
                     && Files.getLastModifiedTime(Path.of(flattenedPomFile())).toMillis() > artifactMtime) {
                 return "flattened pom newer";
@@ -1537,6 +1526,14 @@ public abstract class ModuleBuild {
             return "unreadable: " + e;
         }
         return null;
+    }
+
+    /** The files the installed artifact is built from; the check for stale bootstrap jars uses the same definition. */
+    private ModuleInputs moduleInputs() {
+        return new ModuleInputs(runtime.getProjectRoot().resolve(baseDir()), pomFile(), hasKotlinSources(),
+                hasTestJavaSources(), hasTestKotlinSources(), hasProtobufSources(), hasTestProtobufSources(),
+                hasAntlrSources(), Arrays.stream(resourceDirs()).map(rd -> rd[0]).toList(),
+                jarExecutions().stream().map(this::classifierJarInput).toList());
     }
 
     public static long newestMtime(Path dir) {
