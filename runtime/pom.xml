@@ -13,10 +13,6 @@
     <description>Qraven Runtime - compilation, packaging, and Quarkus augmentation engine</description>
     <url>https://github.com/FroMage/qraven</url>
 
-    <properties>
-        <quarkus.version>3.39.4</quarkus.version>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>io.github.fromage.qraven</groupId>
@@ -79,7 +75,7 @@
         <dependency>
             <groupId>io.smallrye</groupId>
             <artifactId>jandex</artifactId>
-            <version>3.5.3</version>
+            <version>${jandex.version}</version>
         </dependency>
         <!-- Jackson 3.x (tools.jackson) is needed because ExtensionDescriptorGenerator was copied
              from the Quarkus 4 source tree which migrated to Jackson 3.x. The compile-time Quarkus
@@ -88,17 +84,17 @@
         <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>3.1.4</version>
+            <version>${jackson3.version}</version>
         </dependency>
         <dependency>
             <groupId>tools.jackson.dataformat</groupId>
             <artifactId>jackson-dataformat-yaml</artifactId>
-            <version>3.1.4</version>
+            <version>${jackson3.version}</version>
         </dependency>
         <dependency>
             <groupId>org.jetbrains.kotlin</groupId>
             <artifactId>kotlin-compiler-embeddable</artifactId>
-            <version>2.4.20</version>
+            <version>${kotlin.version}</version>
         </dependency>
     </dependencies>
 </project>

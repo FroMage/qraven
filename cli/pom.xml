@@ -13,11 +13,6 @@
     <description>Qraven CLI - parses Maven POMs, resolves dependencies, and generates build scripts</description>
     <url>https://github.com/FroMage/qraven</url>
 
-    <properties>
-        <maven.version>3.9.6</maven.version>
-        <resolver.version>1.9.18</resolver.version>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>io.github.fromage.qraven</groupId>
@@ -47,7 +42,7 @@
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-nop</artifactId>
-            <version>1.7.36</version>
+            <version>${slf4j.version}</version>
         </dependency>
     </dependencies>
 
