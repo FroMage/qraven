@@ -573,20 +573,37 @@ public class BuildOrchestrator {
             }
         }
         Map<String, Integer> result = new HashMap<>();
+        Set<String> visiting = new LinkedHashSet<>();
         for (ModuleBuild m : modules) {
-            computeForwardReachRecursive(m.artifactId(), dependents, result);
+            computeForwardReachRecursive(m.artifactId(), dependents, result, visiting);
         }
         return result;
     }
 
     private int computeForwardReachRecursive(String id, Map<String, List<String>> dependents,
-                                              Map<String, Integer> cache) {
-        if (cache.containsKey(id)) return cache.get(id);
+                                              Map<String, Integer> cache, Set<String> visiting) {
+        if (cache.containsKey(id)) {
+            if (visiting.contains(id)) {
+                // Back edge: the modules from id to the end of the current path form a cycle.
+                List<String> cycle = new ArrayList<>();
+                boolean in = false;
+                for (String v : visiting) {
+                    in |= v.equals(id);
+                    if (in) cycle.add(v);
+                }
+                cycle.add(id);
+                throw new IllegalStateException("Dependency cycle between modules (the build would hang): "
+                        + String.join(" -> ", cycle));
+            }
+            return cache.get(id);
+        }
         cache.put(id, 0);
+        visiting.add(id);
         int max = 0;
         for (String depId : dependents.getOrDefault(id, List.of())) {
-            max = Math.max(max, 1 + computeForwardReachRecursive(depId, dependents, cache));
+            max = Math.max(max, 1 + computeForwardReachRecursive(depId, dependents, cache, visiting));
         }
+        visiting.remove(id);
         cache.put(id, max);
         return max;
     }
