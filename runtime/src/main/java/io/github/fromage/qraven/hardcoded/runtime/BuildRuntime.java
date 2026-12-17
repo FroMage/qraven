@@ -945,10 +945,8 @@ public class BuildRuntime {
                 throw new RuntimeException("Failed to create mutiny output dir", e);
             }
             Path script = getOrCreateMutinyPluginScript(classpath);
-            if (script != null) {
-                cmd.add("--plugin=protoc-gen-quarkus-grpc=" + script);
-                cmd.add("--quarkus-grpc_out=" + mutinyOut);
-            }
+            cmd.add("--plugin=protoc-gen-quarkus-grpc=" + script);
+            cmd.add("--quarkus-grpc_out=" + mutinyOut);
         }
 
         for (Path protoFile : protoFiles) {
@@ -1038,60 +1036,108 @@ public class BuildRuntime {
         if (mutinyPluginScript != null) return mutinyPluginScript;
         synchronized (this) {
             if (mutinyPluginScript != null) return mutinyPluginScript;
-
             Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
-            Path pluginBase = m2.resolve("io/quarkus/quarkus-grpc-protoc-plugin");
-            if (!Files.isDirectory(pluginBase)) return null;
+            mutinyPluginScript = createMutinyPluginScript(m2, classpath);
+            return mutinyPluginScript;
+        }
+    }
 
-            try (var versions = Files.list(pluginBase)) {
-                Path versionDir = versions.filter(Files::isDirectory).findFirst().orElse(null);
-                if (versionDir == null) return null;
-                String ver = versionDir.getFileName().toString();
-                Path shadedJar = versionDir.resolve("quarkus-grpc-protoc-plugin-" + ver + "-shaded.jar");
-                Path pluginJar = Files.exists(shadedJar) ? shadedJar
-                        : versionDir.resolve("quarkus-grpc-protoc-plugin-" + ver + ".jar");
-                if (!Files.exists(pluginJar)) return null;
+    /**
+     * Writes the protoc wrapper script for the Mutiny gRPC plugin found in the given local Maven
+     * repository. Throws if the plugin cannot be found, since protoc would otherwise silently
+     * skip generating the Mutiny classes.
+     */
+    public static Path createMutinyPluginScript(Path m2, List<String> classpath) {
+        Path pluginBase = m2.resolve("io/quarkus/quarkus-grpc-protoc-plugin");
+        Path versionDir = highestVersionDir(pluginBase);
+        if (versionDir == null) {
+            throw new RuntimeException("Mutiny gRPC generation requested but no quarkus-grpc-protoc-plugin "
+                    + "version found in " + pluginBase);
+        }
+        String ver = versionDir.getFileName().toString();
+        Path shadedJar = versionDir.resolve("quarkus-grpc-protoc-plugin-" + ver + "-shaded.jar");
+        Path pluginJar = Files.exists(shadedJar) ? shadedJar
+                : versionDir.resolve("quarkus-grpc-protoc-plugin-" + ver + ".jar");
+        if (!Files.exists(pluginJar)) {
+            throw new RuntimeException("Mutiny gRPC generation requested but plugin jar not found: " + pluginJar);
+        }
 
-                List<String> pluginCp = new ArrayList<>();
-                pluginCp.add(pluginJar.toString());
+        List<String> pluginCp = new ArrayList<>();
+        pluginCp.add(pluginJar.toString());
 
-                if (!pluginJar.equals(shadedJar)) {
-                    Path jprotocBase = m2.resolve("com/salesforce/servicelibs/jprotoc");
-                    if (Files.isDirectory(jprotocBase)) {
-                        try (var jVers = Files.list(jprotocBase)) {
-                            jVers.filter(Files::isDirectory).findFirst().ifPresent(jv -> {
-                                String jver = jv.getFileName().toString();
-                                Path jjar = jv.resolve("jprotoc-" + jver + ".jar");
-                                if (Files.exists(jjar)) pluginCp.add(jjar.toString());
-                            });
-                        }
-                    }
+        if (!pluginJar.equals(shadedJar)) {
+            Path jv = highestVersionDir(m2.resolve("com/salesforce/servicelibs/jprotoc"));
+            if (jv != null) {
+                Path jjar = jv.resolve("jprotoc-" + jv.getFileName() + ".jar");
+                if (Files.exists(jjar)) pluginCp.add(jjar.toString());
+            }
 
-                    for (String cp : classpath) {
-                        if (cp.contains("protobuf-java") && !cp.contains("util")) {
-                            pluginCp.add(cp);
-                        }
-                        if (cp.contains("smallrye-common-annotation")) {
-                            pluginCp.add(cp);
-                        }
-                        if (cp.contains("guava")) {
-                            pluginCp.add(cp);
-                        }
-                    }
+            for (String cp : classpath) {
+                if (cp.contains("protobuf-java") && !cp.contains("util")) {
+                    pluginCp.add(cp);
                 }
-
-                Path script = Files.createTempFile("protoc-gen-quarkus-grpc", ".sh");
-                script.toFile().deleteOnExit();
-                Files.writeString(script,
-                        "#!/bin/sh\nexec java -cp " + String.join(":", pluginCp)
-                                + " io.quarkus.grpc.protoc.plugin.MutinyGrpcGenerator\n");
-                script.toFile().setExecutable(true);
-                mutinyPluginScript = script;
-                return script;
-            } catch (IOException e) {
-                return null;
+                if (cp.contains("smallrye-common-annotation")) {
+                    pluginCp.add(cp);
+                }
+                if (cp.contains("guava")) {
+                    pluginCp.add(cp);
+                }
             }
         }
+
+        try {
+            Path script = Files.createTempFile("protoc-gen-quarkus-grpc", ".sh");
+            script.toFile().deleteOnExit();
+            Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+            Files.writeString(script,
+                    "#!/bin/sh\nexec " + shellQuote(java.toString()) + " -cp "
+                            + shellQuote(String.join(":", pluginCp))
+                            + " io.quarkus.grpc.protoc.plugin.MutinyGrpcGenerator\n");
+            script.toFile().setExecutable(true);
+            return script;
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to write Mutiny gRPC plugin script", e);
+        }
+    }
+
+    private static String shellQuote(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
+    }
+
+    /** Highest version subdirectory of dir (numeric-aware comparison), or null if none. */
+    private static Path highestVersionDir(Path dir) {
+        if (!Files.isDirectory(dir)) return null;
+        try (var versions = Files.list(dir)) {
+            return versions.filter(Files::isDirectory)
+                    .max((x, y) -> compareVersions(x.getFileName().toString(), y.getFileName().toString()))
+                    .orElse(null);
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to list " + dir, e);
+        }
+    }
+
+    private static int compareVersions(String a, String b) {
+        String[] x = a.split("[.\\-]");
+        String[] y = b.split("[.\\-]");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            if (i >= x.length) return isNumeric(y[i]) ? -1 : 1;
+            if (i >= y.length) return isNumeric(x[i]) ? 1 : -1;
+            boolean nx = isNumeric(x[i]), ny = isNumeric(y[i]);
+            int c;
+            if (nx && ny) {
+                c = new java.math.BigInteger(x[i]).compareTo(new java.math.BigInteger(y[i]));
+            } else if (nx != ny) {
+                c = nx ? 1 : -1; // a number beats a qualifier, so 1.0-1 > 1.0-beta
+            } else {
+                c = x[i].compareToIgnoreCase(y[i]);
+            }
+            if (c != 0) return c;
+        }
+        return 0;
+    }
+
+    private static boolean isNumeric(String s) {
+        return !s.isEmpty() && s.chars().allMatch(Character::isDigit);
     }
 
     public void generateJandexIndex(Path classesDir) {
