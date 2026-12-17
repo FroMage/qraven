@@ -18,6 +18,7 @@ class StubModuleBuild extends ModuleBuild {
     private List<String> moduleDependencyIds = List.of();
     private List<String> optionalModuleDependencyIds = List.of();
     private List<String> testModuleDependencyIds = List.of();
+    private List<String> testJarModuleDependencyIds = List.of();
     private List<String> deploymentClasspath = List.of();
     private boolean hasQuarkusBuildPlugin;
     private boolean hasExtensionPlugin;
@@ -57,6 +58,11 @@ class StubModuleBuild extends ModuleBuild {
 
     StubModuleBuild withTestModuleDeps(String... ids) {
         this.testModuleDependencyIds = List.of(ids);
+        return this;
+    }
+
+    StubModuleBuild withTestJarDeps(String... ids) {
+        this.testJarModuleDependencyIds = List.of(ids);
         return this;
     }
 
@@ -122,6 +128,7 @@ class StubModuleBuild extends ModuleBuild {
     @Override public List<String> moduleDependencyIds() { return moduleDependencyIds; }
     @Override public List<String> optionalModuleDependencyIds() { return optionalModuleDependencyIds; }
     @Override public List<String> testModuleDependencyIds() { return testModuleDependencyIds; }
+    @Override public List<String> testJarModuleDependencyIds() { return testJarModuleDependencyIds; }
     @Override public boolean hasExtensionPlugin() { return hasExtensionPlugin; }
     @Override public String extensionValidationSkipWhen() { return null; }
     @Override public Map<String, String> extensionDescriptorProperties() { return Map.of(); }
