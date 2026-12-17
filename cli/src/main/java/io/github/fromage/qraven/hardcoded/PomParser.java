@@ -8,6 +8,7 @@ import org.apache.maven.model.Resource;
 import org.apache.maven.model.building.DefaultModelBuilderFactory;
 import org.apache.maven.model.building.DefaultModelBuildingRequest;
 import org.apache.maven.model.building.ModelBuilder;
+import org.apache.maven.model.building.ModelProblem;
 import org.apache.maven.model.building.ModelBuildingException;
 import org.apache.maven.model.building.ModelBuildingRequest;
 import org.apache.maven.model.building.ModelBuildingResult;
@@ -61,6 +62,8 @@ public class PomParser {
             ThreadLocal.withInitial(() -> new DefaultModelBuilderFactory().newInstance());
     private final Path localRepoDir;
     private final ConcurrentLinkedQueue<String> warnings = new ConcurrentLinkedQueue<>();
+    /** Modules whose parent or imported BOM could not be resolved: their model would be missing managed versions. */
+    private final ConcurrentLinkedQueue<String> unresolvableModels = new ConcurrentLinkedQueue<>();
     private ProgressListener progressListener;
     private int threads = Runtime.getRuntime().availableProcessors();
     private long scanTimeMs;
@@ -107,6 +110,7 @@ public class PomParser {
     public List<ModuleInfo> parseProject() {
         // Phase 1: Quick discover all pom paths and build reactor GAV map
         timings.reset();
+        unresolvableModels.clear();
         long scanStart = System.currentTimeMillis();
         List<PomEntry> pomEntries = new ArrayList<>();
         Map<String, Path> reactorPoms = new LinkedHashMap<>();
@@ -147,6 +151,7 @@ public class PomParser {
         } finally {
             executor.shutdown();
         }
+        failOnUnresolvableModels();
 
         // Assemble results preserving discovery order
         List<ModuleInfo> modules = new ArrayList<>();
@@ -471,6 +476,10 @@ public class PomParser {
         } finally {
             executor.shutdown();
         }
+        if (!unresolvableModels.isEmpty()) {
+            // the full generation reports them
+            return IncrementalResult.fallback("a module has an unresolvable parent or import");
+        }
         scanTimeMs = System.currentTimeMillis() - scanStart;
         timings.lap("effective models (changed modules)");
 
@@ -548,6 +557,32 @@ public class PomParser {
             }
         }
         return true;
+    }
+
+    /**
+     * An unresolvable parent or BOM import leaves the effective model without its managed versions, so the module
+     * would silently get a partial classpath. Stop here and name the module and the import.
+     */
+    private void failOnUnresolvableModels() {
+        if (unresolvableModels.isEmpty()) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder("Cannot build the model of ")
+                .append(unresolvableModels.size() == 1 ? "a module" : "some modules")
+                .append(", a parent or imported pom cannot be resolved:");
+        for (String s : unresolvableModels) {
+            sb.append("\n  ").append(s);
+        }
+        String report = sb.toString();
+        try {
+            Path logFile = projectRoot.resolve("target/qraven/generate.log");
+            Files.createDirectories(logFile.getParent());
+            String existing = Files.exists(logFile) ? Files.readString(logFile) : "";
+            Files.writeString(logFile, existing + "\nERROR: " + report, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            // best effort, the report is also printed
+        }
+        throw new DependencyResolver.UnresolvedDependenciesException(report);
     }
 
     /**
@@ -848,6 +883,12 @@ public class PomParser {
             return result.getEffectiveModel();
         } catch (ModelBuildingException e) {
             warnings.add("Model building problems for " + pomFile + ": " + e.getMessage());
+            for (ModelProblem problem : e.getProblems()) {
+                if (problem.getSeverity() != ModelProblem.Severity.WARNING
+                        && problem.getMessage() != null && problem.getMessage().contains("Non-resolvable")) {
+                    unresolvableModels.add(pomFile + ": " + problem.getMessage());
+                }
+            }
             try {
                 if (e.getResult() != null) {
                     addLineage(e.getResult(), inputs);
