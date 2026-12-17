@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.zip.ZipFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class BugReporterTest {
 
@@ -192,5 +193,82 @@ class BugReporterTest {
         assertThat(url.length()).isLessThan(8000);
         assertThat(url).startsWith("https://github.com/FroMage/qraven/issues/new?title=Build%20problem%3A%20a%20%26%20b");
         assertThat(url).contains("truncated");
+    }
+
+    @Test
+    void remoteUrl_hasNoCredentials(@TempDir Path tmp) throws Exception {
+        Path project = clonedProject(tmp);
+        git(project, "remote", "set-url", "origin", "https://user:SECRETTOKEN@example.invalid/org/repo.git");
+        Files.writeString(project.resolve("New.java"), "class New {}");
+
+        Result r = run(project, "y\nbroken\n\ny\ny\ny\n");
+        assertThat(r.output()).doesNotContain("SECRETTOKEN");
+        assertThat(r.submitted().get(1)).contains("https://example.invalid/org/repo.git").doesNotContain("SECRETTOKEN");
+        try (var files = Files.list(project.resolve("target/qraven"))) {
+            Path zip = files.filter(f -> f.toString().endsWith(".zip")).findFirst().orElseThrow();
+            try (ZipFile z = new ZipFile(zip.toFile())) {
+                assertThat(new String(z.getInputStream(z.getEntry("git.txt")).readAllBytes()))
+                        .doesNotContain("SECRETTOKEN");
+            }
+        }
+    }
+
+    @Test
+    void gitMode_symlinksAndMoreSensitiveNamesAreExcluded(@TempDir Path tmp) throws Exception {
+        Path project = clonedProject(tmp);
+        Path outside = tmp.resolve("outside-secret.txt");
+        Files.writeString(outside, "PRIVATE");
+        Files.createSymbolicLink(project.resolve("link.txt"), outside);
+        Files.writeString(project.resolve("New.java"), "class New {}");
+        Files.writeString(project.resolve(".envrc"), "export T=1");
+        Files.writeString(project.resolve(".env_prod"), "T=1");
+        Files.writeString(project.resolve("UPPER.PEM"), "key");
+        Files.createDirectories(project.resolve("sub/.ssh"));
+        Files.writeString(project.resolve("sub/.ssh/config"), "Host x");
+        // logs: a link to a file outside the project
+        Path out = project.resolve("target/qraven");
+        Files.createDirectories(out);
+        Files.createSymbolicLink(out.resolve("evil.log"), outside);
+
+        run(project, "y\nbroken\n\ny\ny\ny\n");
+        Set<String> entries = zipEntries(project);
+        assertThat(entries).contains("changes/untracked/New.java");
+        assertThat(entries).noneMatch(e -> e.contains("link.txt") || e.contains("evil.log") || e.contains(".env")
+                || e.contains(".ssh") || e.toLowerCase().contains("upper.pem"));
+    }
+
+    @Test
+    void gitMode_nonAsciiFileNameDoesNotAbortTheReport(@TempDir Path tmp) throws Exception {
+        assumeTrue(System.getProperty("sun.jnu.encoding", "").toUpperCase().contains("UTF"));
+        Path project = clonedProject(tmp);
+        Files.writeString(project.resolve("é.txt"), "accent");
+
+        Result r = run(project, "y\nbroken\n\ny\ny\ny\n");
+        assertThat(r.exit()).isZero();
+        assertThat(zipEntries(project)).contains("changes/untracked/é.txt");
+    }
+
+    @Test
+    void fallbackMode_unreadableDirectoryDoesNotAbortTheReport(@TempDir Path tmp) throws Exception {
+        Files.writeString(tmp.resolve("pom.xml"), "<project/>");
+        Path locked = Files.createDirectories(tmp.resolve("locked"));
+        Files.writeString(locked.resolve("a.txt"), "a");
+        assumeTrue(locked.toFile().setReadable(false) && !Files.isReadable(locked));
+        try {
+            Result r = run(tmp, "y\nbroken\n\ny\ny\n");
+            assertThat(r.exit()).isZero();
+            assertThat(zipEntries(tmp)).contains("poms/pom.xml", "file-listing.txt");
+        } finally {
+            locked.toFile().setReadable(true);
+        }
+    }
+
+    @Test
+    void prefilledUrl_doesNotLeaveAnOpenFenceOrLoneSurrogate() {
+        String body = "intro\n```\n" + "😀".repeat(5000);
+        String url = BugReporter.prefilledUrl("t", body);
+        String decoded = java.net.URLDecoder.decode(url.substring(url.indexOf("&body=") + 6), StandardCharsets.UTF_8);
+        assertThat(decoded).doesNotContain("?").contains("truncated");
+        assertThat(decoded.split("```", -1).length - 1).isEven();
     }
 }
