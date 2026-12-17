@@ -136,8 +136,11 @@ Your project's source code is never included, except for an optional patch of yo
 - **In both cases** it includes the logs (`build.log`, `generate.log`, `bootstrap.log` and the
   previous runs), the generation state and generated main class, and the qraven/JDK/OS versions.
 
-Files that look sensitive (`.env*`, `*.pem`, `*.key`, `*.jks`, `settings.xml`, ...) are always
-left out, but logs contain absolute paths from your machine, so read the list before confirming.
+Files that look sensitive (`.env*`, `*.pem`, `*.key`, `*.jks`, `settings.xml`, anything under `.ssh/`,
+`.gnupg/` or `secrets/`, ...) and symbolic links are always left out. In the logs, GitHub tokens,
+`Authorization`/`Bearer` values, `user:password@` in URLs and `password`/`token`/`secret` values are masked
+(best effort, not a guarantee), and only the last 4 MB of each log is included; the zip is capped at 20 MB.
+Logs still contain absolute paths from your machine, so read the list before confirming.
 
 The issue is created with `gh` if it is installed and logged in, otherwise a pre-filled issue
 form is opened in your browser. GitHub offers no API to attach files to an issue, so the zip is

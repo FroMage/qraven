@@ -29,7 +29,9 @@ class BugReporterTest {
     private static Result run(Path project, String input) throws Exception {
         Path outputDir = project.resolve("target/qraven");
         Files.createDirectories(outputDir.resolve("build-src"));
-        Files.writeString(outputDir.resolve("build.log"), "line\n=== BUILD FAILURE SUMMARY ===\nDirect failures: core\n");
+        if (!Files.exists(outputDir.resolve("build.log"))) {
+            Files.writeString(outputDir.resolve("build.log"), "line\n=== BUILD FAILURE SUMMARY ===\nDirect failures: core\n");
+        }
         Files.writeString(outputDir.resolve("build-src/Build.java"), "class Build {}");
         Files.write(outputDir.resolve("state.cbor"), new byte[] { (byte) 0x82, 0x40, 0x00 });
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -270,5 +272,110 @@ class BugReporterTest {
         String decoded = java.net.URLDecoder.decode(url.substring(url.indexOf("&body=") + 6), StandardCharsets.UTF_8);
         assertThat(decoded).doesNotContain("?").contains("truncated");
         assertThat(decoded.split("```", -1).length - 1).isEven();
+    }
+
+    private static String readEntry(Path project, String name) throws IOException {
+        try (var files = Files.list(project.resolve("target/qraven"))) {
+            Path zip = files.filter(f -> f.toString().endsWith(".zip")).findFirst().orElseThrow();
+            try (ZipFile z = new ZipFile(zip.toFile())) {
+                return new String(z.getInputStream(z.getEntry(name)).readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+    }
+
+    @Test
+    void logs_haveCredentialsRedacted_inTheZipAndTheIssueBody(@TempDir Path tmp) throws Exception {
+        Path out = tmp.resolve("target/qraven");
+        Files.createDirectories(out.resolve("logs"));
+        String fixture = String.join("\n",
+                "clone https://deploy:hunter2secret@github.com/acme/x.git",
+                "clone https://x-access-token-ABCDEF123456@github.com/acme/y.git",
+                "token ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+                "token gho_abcdefghijklmnopqrstuvwxyz0123456789",
+                "pat github_pat_11ABCDEFG0abcdefghijklmnop_qrstuvwxyz",
+                "Authorization: Basic dXNlcjpwYXNzd29yZHNlY3JldA==",
+                "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payloadpayload.sigsigsig",
+                "java -Dmaven.password=Sup3rS3cret -Dgpg.passphrase=correcthorse -Dfoo=bar",
+                "<server><password>xmlSecretValue</password></server>",
+                "API_TOKEN=tok_live_0123456789",
+                "=== BUILD FAILURE SUMMARY ===",
+                "Direct failures: core",
+                "");
+        Files.writeString(out.resolve("generate.log"), fixture);
+        Files.writeString(out.resolve("logs/build-old.log"), fixture);
+        Files.writeString(out.resolve("build.log"), fixture);
+
+        Result r = run(tmp, "y\nbroken\n\ny\ny\n");
+        String[] secrets = { "hunter2secret", "x-access-token-ABCDEF123456", "ghp_abcdef", "gho_abcdef", "github_pat_11",
+                "dXNlcjpwYXNzd29yZHNlY3JldA", "eyJhbGciOi", "Sup3rS3cret", "correcthorse", "xmlSecretValue",
+                "tok_live_0123456789" };
+        for (String name : List.of("logs/generate.log", "logs/build.log", "logs/previous/build-old.log")) {
+            String text = readEntry(tmp, name);
+            for (String secret : secrets) {
+                assertThat(text).as(name).doesNotContain(secret);
+            }
+            assertThat(text).contains("[REDACTED]").contains("-Dfoo=bar").contains("github.com/acme/x.git");
+        }
+        String body = r.submitted().get(1);
+        for (String secret : secrets) {
+            assertThat(body).doesNotContain(secret);
+        }
+        assertThat(body).contains("BUILD FAILURE SUMMARY");
+    }
+
+    @Test
+    void hugeLog_isReadBoundedAndKeepsTheTail(@TempDir Path tmp) throws Exception {
+        Path out = tmp.resolve("target/qraven");
+        Files.createDirectories(out);
+        // 40 MB, over the 10 MB per-file limit: used to be excluded; the end is what matters
+        String line = "padding padding padding padding padding padding padding\n";
+        try (var w = Files.newBufferedWriter(out.resolve("generate.log"))) {
+            w.write("EARLYSECRET ghp_abcdefghijklmnopqrstuvwxyz0123456789\n");
+            for (int i = 0; i < 40L * 1024 * 1024 / line.length(); i++) {
+                w.write(line);
+            }
+            w.write("THE END -Dx.password=lateSecret\n");
+        }
+        run(tmp, "y\nbroken\n\ny\ny\n");
+        String text = readEntry(tmp, "logs/generate.log");
+        assertThat(text.length()).isLessThanOrEqualTo(4 * 1024 * 1024 + 200);
+        assertThat(text).contains("THE END").doesNotContain("EARLYSECRET").doesNotContain("lateSecret");
+    }
+
+    @Test
+    void zipIsCappedInTotalSize(@TempDir Path tmp) throws Exception {
+        Path out = tmp.resolve("target/qraven");
+        Files.createDirectories(out);
+        byte[] chunk = "0123456789abcdef\n".repeat(256 * 1024).getBytes(StandardCharsets.UTF_8); // 4.5 MB
+        for (int i = 0; i < 8; i++) {
+            Files.write(out.resolve("l" + i + ".log"), chunk);
+        }
+        Result r = run(tmp, "y\nbroken\n\ny\ny\n");
+        long total = 0;
+        try (var files = Files.list(out)) {
+            Path zip = files.filter(f -> f.toString().endsWith(".zip")).findFirst().orElseThrow();
+            try (ZipFile z = new ZipFile(zip.toFile())) {
+                total = z.stream().mapToLong(e -> e.getSize()).sum();
+            }
+        }
+        assertThat(total).isLessThanOrEqualTo(20L * 1024 * 1024 + 1024);
+        assertThat(r.output()).contains("Excluded (the zip would exceed");
+    }
+
+    @Test
+    void secretsDirectory_isExcluded_inGitAndFallbackModes(@TempDir Path tmp) throws Exception {
+        Files.createDirectories(tmp.resolve("sub/secrets"));
+        Files.writeString(tmp.resolve("sub/secrets/pass.txt"), "x");
+        Files.writeString(tmp.resolve("pom.xml"), "<project/>");
+        run(tmp, "y\nbroken\n\ny\ny\n");
+        assertThat(readEntry(tmp, "file-listing.txt")).contains("pom.xml").doesNotContain("secrets");
+
+        Path project = clonedProject(tmp.resolve("g"));
+        Files.createDirectories(project.resolve("secrets"));
+        Files.writeString(project.resolve("secrets/pass.txt"), "x");
+        Files.writeString(project.resolve("New.java"), "class New {}");
+        run(project, "y\nbroken\n\ny\ny\ny\n");
+        assertThat(zipEntries(project)).contains("changes/untracked/New.java")
+                .noneMatch(e -> e.contains("secrets"));
     }
 }

@@ -47,6 +47,10 @@ public class BugReporter {
     /** GitHub refuses attachments over 25 MB on free accounts. */
     static final long GITHUB_ATTACHMENT_LIMIT = 25L * 1024 * 1024;
     static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
+    /** Of a log, only the last bytes are read (the end is where the failure is) and included. */
+    static final long MAX_LOG_BYTES = 4L * 1024 * 1024;
+    /** Total uncompressed size of the zip, so that it stays under {@link #GITHUB_ATTACHMENT_LIMIT} once compressed or not. */
+    static final long MAX_TOTAL_SIZE = 20L * 1024 * 1024;
     static final int MAX_LISTING_ENTRIES = 50_000;
     static final int MAX_URL_BODY_CHARS = 6000;
     private static final int MAX_LOG_TAIL_LINES = 60;
@@ -62,7 +66,7 @@ public class BugReporter {
             ".git-credentials", "gradle.properties", "credentials*", "*.gpg", "*.asc");
 
     /** Directories whose whole content is sensitive. */
-    private static final Set<String> SENSITIVE_DIRS = Set.of(".ssh", ".gnupg");
+    private static final Set<String> SENSITIVE_DIRS = Set.of(".ssh", ".gnupg", ".aws", ".kube", "secrets", "secret");
 
     /** The globs, compiled once; matched against the lower-cased file name. */
     private static final List<java.nio.file.PathMatcher> SENSITIVE_MATCHERS = SENSITIVE_GLOBS.stream()
@@ -169,6 +173,7 @@ public class BugReporter {
             }
         }
 
+        capTotal(contents);
         String envText = environmentText(contents);
         contents.entries.add(textEntry("Environment", "environment.txt", envText));
         contents.entries.add(textEntry("Description", "description.txt", description + "\n"));
@@ -248,14 +253,14 @@ public class BugReporter {
         }
         try (var files = Files.list(outputDir)) {
             for (Path p : (Iterable<Path>) files.filter(f -> f.getFileName().toString().endsWith(".log"))::iterator) {
-                addFile(c, "Logs", "logs/" + p.getFileName(), p);
+                addLog(c, "Logs", "logs/" + p.getFileName(), p);
             }
         }
         Path previous = outputDir.resolve("logs");
         if (Files.isDirectory(previous, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             try (var files = Files.list(previous)) {
                 for (Path p : (Iterable<Path>) files.filter(f -> f.getFileName().toString().endsWith(".log"))::iterator) {
-                    addFile(c, "Previous logs", "logs/previous/" + p.getFileName(), p);
+                    addLog(c, "Previous logs", "logs/previous/" + p.getFileName(), p);
                 }
             }
         }
@@ -376,6 +381,98 @@ public class BugReporter {
             }
         }
         return false;
+    }
+
+    private static final String REDACTED = "[REDACTED]";
+
+    /** Best-effort patterns for secrets in log text, most specific first. Not a guarantee of completeness. */
+    private static final List<Pattern> REDACT_WHOLE = List.of(
+            Pattern.compile("\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+            Pattern.compile("\\b(?:glpat-|xox[abprs]-|AKIA|AIza)[A-Za-z0-9_\\-]{12,}"),
+            Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=\\-]{8,}"));
+    /** Keeps the group(1) prefix, replaces the rest. */
+    private static final List<Pattern> REDACT_VALUE = List.of(
+            // Authorization: Basic xxx / Authorization: token xxx / Authorization=...
+            Pattern.compile("(?i)(\\bauthorization\"?\\s*[:=]\\s*\"?(?:(?:basic|bearer|token|digest)\\s+)?)[^\\s\"',;]+"),
+            // https://user:pass@host and https://token@host
+            Pattern.compile("(?i)([a-z][a-z0-9+.-]*://)[^/\\s@]+@"),
+            // <password>x</password>
+            Pattern.compile("(?i)(<(password|passphrase|secret|token|privateKey|apiKey)>)[^<]*(?=</\\2>)"),
+            // -Dfoo.password=x, FOO_TOKEN=x, "secret": "x", password: x
+            Pattern.compile("(?i)([\\w.\\-]*(?:password|passwd|passphrase|token|secret|api[_.-]?key|credentials?)[\\w.\\-]*\"?\\s*[=:]\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s\"',;]+)"));
+
+    /** Masks credentials in text that is about to be published. Best effort: tokens, auth headers, URL userinfo, secret-like properties. */
+    static String redact(String text) {
+        String t = text;
+        for (Pattern p : REDACT_WHOLE) {
+            t = p.matcher(t).replaceAll(REDACTED);
+        }
+        t = REDACT_VALUE.get(0).matcher(t).replaceAll("$1" + REDACTED);
+        t = REDACT_VALUE.get(1).matcher(t).replaceAll("$1" + REDACTED + "@");
+        t = REDACT_VALUE.get(2).matcher(t).replaceAll("$1" + REDACTED);
+        t = REDACT_VALUE.get(3).matcher(t).replaceAll("$1" + REDACTED);
+        return t;
+    }
+
+    /** The last {@link #MAX_LOG_BYTES} of a log (whole lines), redacted; reads no more than that. */
+    private void addLog(Contents c, String group, String zipPath, Path file) throws IOException {
+        if (Files.isSymbolicLink(file) || !Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            c.notes.add("Excluded (symbolic link or not a regular file): " + file.getFileName());
+            return;
+        }
+        if (isSensitive(file)) {
+            c.notes.add("Excluded (looks sensitive): " + file.getFileName());
+            return;
+        }
+        String text = readTail(file, MAX_LOG_BYTES);
+        boolean truncated = text.startsWith(TRUNCATED_MARK);
+        if (truncated) {
+            c.notes.add(file.getFileName() + ": only the last " + size(MAX_LOG_BYTES) + " are included");
+        }
+        c.entries.add(textEntry(group, zipPath, redact(text)));
+    }
+
+    private static final String TRUNCATED_MARK = "[... earlier output cut by qraven --report-bug ...]\n";
+
+    /** The last {@code max} bytes of a file, starting at a line start; prefixed with a mark if cut. */
+    static String readTail(Path file, long max) throws IOException {
+        try (java.nio.channels.SeekableByteChannel ch = Files.newByteChannel(file)) {
+            long len = ch.size();
+            long start = Math.max(0, len - max);
+            ch.position(start);
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate((int) (len - start));
+            while (buf.hasRemaining() && ch.read(buf) > 0) {
+                // fill
+            }
+            byte[] bytes = buf.array();
+            int off = 0;
+            if (start > 0) {
+                while (off < buf.position() && bytes[off] != '\n') {
+                    off++;
+                }
+                off = Math.min(off + 1, buf.position());
+            }
+            String text = new String(bytes, off, buf.position() - off, StandardCharsets.UTF_8);
+            return start > 0 ? TRUNCATED_MARK + text : text;
+        }
+    }
+
+    /** Drops the entries that would take the zip over {@link #MAX_TOTAL_SIZE}; the small last ones are kept by the caller ordering. */
+    private static void capTotal(Contents c) {
+        long total = 0;
+        List<Entry> kept = new ArrayList<>();
+        for (Entry e : c.entries) {
+            boolean essential = e.group().equals("Environment") || e.group().equals("Description");
+            if (!essential && total + e.size() > MAX_TOTAL_SIZE) {
+                c.notes.add("Excluded (the zip would exceed " + size(MAX_TOTAL_SIZE) + "): " + e.zipPath()
+                        + " (" + size(e.size()) + ")");
+                continue;
+            }
+            total += e.size();
+            kept.add(e);
+        }
+        c.entries.clear();
+        c.entries.addAll(kept);
     }
 
     private static Entry textEntry(String group, String zipPath, String text) {
@@ -623,7 +720,8 @@ public class BugReporter {
             return null;
         }
         try {
-            List<String> all = Files.readAllLines(log, StandardCharsets.UTF_8);
+            // bounded: a build.log can be gigabytes
+            List<String> all = redact(readTail(log, MAX_LOG_BYTES)).lines().toList();
             int summary = all.lastIndexOf("=== BUILD FAILURE SUMMARY ===");
             int from = summary >= 0 ? summary : Math.max(0, all.size() - MAX_LOG_TAIL_LINES);
             List<String> tail = all.subList(from, all.size());
