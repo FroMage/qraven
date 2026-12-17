@@ -8,9 +8,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -63,7 +66,7 @@ public class MavenPluginDescriptorGenerator {
                 continue;
             }
             ClassInfo mojoClass = mojoAnn.target().asClass();
-            generateMojo(xml, index, mojoClass, mojoAnn);
+            generateMojo(xml, index, mojoClass, mojoAnn, classpath, new HashMap<>());
         }
 
         xml.append("  </mojos>\n");
@@ -92,7 +95,7 @@ public class MavenPluginDescriptorGenerator {
     }
 
     private static void generateMojo(StringBuilder xml, Index index, ClassInfo mojoClass,
-            AnnotationInstance mojoAnn) {
+            AnnotationInstance mojoAnn, List<String> classpath, Map<DotName, ClassInfo> external) {
         String goal = stringValue(mojoAnn, "name", "");
         String phase = enumValue(mojoAnn, "defaultPhase", "NONE");
         String depResolution = enumValue(mojoAnn, "requiresDependencyResolution", "NONE");
@@ -135,7 +138,7 @@ public class MavenPluginDescriptorGenerator {
 
         Map<String, ParameterInfo> parameters = new LinkedHashMap<>();
         List<ComponentInfo> components = new ArrayList<>();
-        collectFieldsFromHierarchy(index, mojoClass, parameters, components);
+        collectFieldsFromHierarchy(index, mojoClass, parameters, components, classpath, external);
 
         if (!parameters.isEmpty()) {
             xml.append("      <parameters>\n");
@@ -143,6 +146,9 @@ public class MavenPluginDescriptorGenerator {
                 ParameterInfo p = entry.getValue();
                 xml.append("        <parameter>\n");
                 appendElement(xml, 10, "name", entry.getKey());
+                if (p.alias != null && !p.alias.isEmpty()) {
+                    appendElement(xml, 10, "alias", p.alias);
+                }
                 appendElement(xml, 10, "type", p.type);
                 appendElement(xml, 10, "required", String.valueOf(p.required));
                 appendElement(xml, 10, "editable", String.valueOf(!p.readonly));
@@ -187,14 +193,19 @@ public class MavenPluginDescriptorGenerator {
     }
 
     private static void collectFieldsFromHierarchy(Index index, ClassInfo classInfo,
-            Map<String, ParameterInfo> parameters, List<ComponentInfo> components) {
+            Map<String, ParameterInfo> parameters, List<ComponentInfo> components,
+            List<String> classpath, Map<DotName, ClassInfo> external) {
         if (classInfo == null) return;
 
         DotName superName = classInfo.superName();
         if (superName != null && !superName.toString().equals("java.lang.Object")) {
             ClassInfo superClass = index.getClassByName(superName);
+            if (superClass == null) {
+                // superclass lives in another module or jar: read it from the classpath
+                superClass = external.computeIfAbsent(superName, n -> loadFromClasspath(n, classpath));
+            }
             if (superClass != null) {
-                collectFieldsFromHierarchy(index, superClass, parameters, components);
+                collectFieldsFromHierarchy(index, superClass, parameters, components, classpath, external);
             }
         }
 
@@ -230,6 +241,36 @@ public class MavenPluginDescriptorGenerator {
                 components.add(info);
             }
         }
+    }
+
+    private static ClassInfo loadFromClasspath(DotName name, List<String> classpath) {
+        if (classpath == null) return null;
+        String resource = name.toString().replace('.', '/') + ".class";
+        for (String entry : classpath) {
+            Path p = Path.of(entry);
+            try {
+                if (Files.isDirectory(p)) {
+                    Path f = p.resolve(resource);
+                    if (Files.isRegularFile(f)) {
+                        try (InputStream is = Files.newInputStream(f)) {
+                            return Index.singleClass(is);
+                        }
+                    }
+                } else if (Files.isRegularFile(p) && entry.endsWith(".jar")) {
+                    try (JarFile jar = new JarFile(p.toFile())) {
+                        JarEntry e = jar.getJarEntry(resource);
+                        if (e != null) {
+                            try (InputStream is = jar.getInputStream(e)) {
+                                return Index.singleClass(is);
+                            }
+                        }
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                // unreadable entry: keep looking
+            }
+        }
+        return null;
     }
 
     private static String fieldTypeName(FieldInfo field) {
