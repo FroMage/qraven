@@ -42,39 +42,6 @@ public class QravenCli {
         }
     }
 
-    /**
-     * Warnings raised after the parse phase (while generating) would otherwise be lost, and a path that failed to
-     * resolve then must stop generation rather than give a build.jar with a truncated Class-Path.
-     */
-    private static void reportLateProblems(PomParser parser, DependencyResolver resolver, Path projectDir,
-            int[] shown) {
-        List<String> warnings = parser.getWarnings();
-        StringBuilder log = new StringBuilder();
-        if (warnings.size() > shown[0]) {
-            Status.eraseProgress();
-            for (String w : warnings.subList(shown[0], warnings.size())) {
-                System.err.println("WARNING: " + w);
-                log.append("\nWarning: ").append(w);
-            }
-            shown[0] = warnings.size();
-        }
-        String report = resolver.hasUnresolved() ? resolver.unresolvedReport() : null;
-        if (report != null) {
-            log.append("\nERROR: ").append(report);
-        }
-        if (log.length() > 0) {
-            try {
-                Files.writeString(projectDir.resolve("target/qraven/generate.log"), log.toString(),
-                        java.nio.charset.StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } catch (IOException e) {
-                // best effort, it is also printed
-            }
-        }
-        if (report != null) {
-            throw new DependencyResolver.UnresolvedDependenciesException(report);
-        }
-    }
-
     private static PomParser newParser(Path projectDir, DependencyResolver resolver, PhaseTimings timings,
             int threads) {
         PomParser parser = new PomParser(projectDir, resolver);
@@ -310,6 +277,7 @@ public class QravenCli {
         Path bootstrapJar = outputDir.resolve("bootstrap.jar");
         boolean needsBootstrapRun = false;
         BuildFileGenerator deferredMainGen = null;
+        LateProblems lateProblems = null;
         Runnable pendingStateWrite = null;
 
         // Phase 1: Generation
@@ -383,8 +351,7 @@ public class QravenCli {
                     System.err.println("WARNING: " + w);
                 }
             }
-            final PomParser warningSource = parser;
-            final int[] warningsShown = {warnings.size()};
+            lateProblems = new LateProblems(parser, resolver, projectDir, warnings.size());
 
             timings.reset();
             writeState(outputDir, projectDir, generationKey, modules);
@@ -437,7 +404,7 @@ public class QravenCli {
                 System.out.println("Prepared the main build of " + mainModules.size() + " modules in " +
                         (System.currentTimeMillis() - stepStart) + "ms");
                 System.out.println("  (build.jar will be packaged after bootstrap runs)");
-                reportLateProblems(warningSource, resolver, projectDir, warningsShown);
+                lateProblems.report();
                 // the generated files are only complete once build.jar is packaged, after the bootstrap build
                 pendingStateWrite = () -> markGenerationComplete(generatedIn);
             } else {
@@ -454,7 +421,7 @@ public class QravenCli {
                         Status.progress("Generating " + current + "/" + total + " (" + detail + ")"));
                 generator.generate(modules, "build");
                 Status.eraseProgress();
-                reportLateProblems(warningSource, resolver, projectDir, warningsShown);
+                lateProblems.report();
 
                 System.out.println("Prepared the build of " + modules.size() + " modules in " +
                         (System.currentTimeMillis() - stepStart) + "ms");
@@ -515,8 +482,14 @@ public class QravenCli {
                 if (deferredMainGen != null) {
                     long stepStart = System.currentTimeMillis();
                     Status.progress("Packaging build.jar...");
-                    deferredMainGen.compileAndPackage("build");
+                    try {
+                        deferredMainGen.compileAndPackage("build");
+                    } catch (DependencyResolver.UnresolvedDependenciesException e) {
+                        lateProblems.report(); // records the failure in generate.log, and throws it
+                        throw e;
+                    }
                     Status.eraseProgress();
+                    lateProblems.report();
                     System.out.println("Packaged build.jar in " + (System.currentTimeMillis() - stepStart) + "ms");
                     deferredMainGen = null;
                     if (pendingStateWrite != null) {
