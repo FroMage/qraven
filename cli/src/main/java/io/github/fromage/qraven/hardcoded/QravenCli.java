@@ -22,7 +22,6 @@ import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
 
 public class QravenCli {
 
-    private static final String ERASE_LINE = Status.ERASE_LINE;
     private static final String RUNTIME_GROUP_ID = "io.github.fromage.qraven";
     private static final String RUNTIME_ARTIFACT_ID = "qraven-runtime";
     private static final String RUNTIME_VERSION = loadVersion();
@@ -31,7 +30,7 @@ public class QravenCli {
         try {
             run(args);
         } catch (DependencyResolver.UnresolvedDependenciesException e) {
-            System.err.print(ERASE_LINE);
+            Status.eraseProgress();
             System.err.println("ERROR: " + e.getMessage());
             System.err.println("Nothing was built. Details are in target/qraven/generate.log.");
             printReportBugHint();
@@ -56,7 +55,7 @@ public class QravenCli {
                 case "metadata" -> "Collecting extension and build metadata...";
                 default -> phase + ": " + detail;
             };
-            System.err.print(ERASE_LINE + "  " + msg);
+            Status.progress(msg);
         });
         return parser;
     }
@@ -216,6 +215,17 @@ public class QravenCli {
                 default -> {
                     if (args[i].startsWith("-D")) {
                         commonBuildArgs.add(args[i]);
+                        // like Maven, -D is a system property for everything, generation included: it activates
+                        // profiles and is interpolated into the models, and it is part of the generation key
+                        String property = args[i].substring(2);
+                        int eq = property.indexOf('=');
+                        String name = eq < 0 ? property : property.substring(0, eq);
+                        if (!name.isEmpty()) {
+                            System.setProperty(name, eq < 0 ? "" : property.substring(eq + 1));
+                            if (name.equals("no-progress")) {
+                                Status.setProgressShown(false);
+                            }
+                        }
                     } else {
                         System.err.println("Unknown option: " + args[i]);
                         System.err.println("Run with --help for usage information.");
@@ -303,7 +313,7 @@ public class QravenCli {
                     if (result.usable()) {
                         modules = result.modules();
                         incrementalGeneration = true;
-                        System.err.print(ERASE_LINE);
+                        Status.eraseProgress();
                         System.out.println("Incremental generation: " + result.recomputed().size() + " of "
                                 + modules.size() + " modules recomputed"
                                 + (result.recomputed().isEmpty() ? "" : " ("
@@ -328,7 +338,7 @@ public class QravenCli {
             Files.deleteIfExists(outputDir.resolve(COMPLETE_FILE));
             if (modules == null) {
                 modules = parser.parseProject();
-                System.err.print(ERASE_LINE);
+                Status.eraseProgress();
                 System.out.println("Scanned " + modules.size() + " modules in " + parser.getScanTimeMs() + "ms");
                 System.out.println("Resolved dependencies in " + parser.getResolveTimeMs() + "ms");
             }
@@ -386,9 +396,9 @@ public class QravenCli {
                 deferredMainGen.setIncremental(incrementalGeneration);
                 deferredMainGen.setPreBuiltModules(bootstrapModules);
                 deferredMainGen.setProgressListener((detail, current, total) ->
-                        System.err.print(ERASE_LINE + "  Generating " + current + "/" + total + " (" + detail + ")"));
+                        Status.progress("Generating " + current + "/" + total + " (" + detail + ")"));
                 deferredMainGen.generate(mainModules, "build");
-                System.err.print(ERASE_LINE);
+                Status.eraseProgress();
                 System.out.println("Prepared the main build of " + mainModules.size() + " modules in " +
                         (System.currentTimeMillis() - stepStart) + "ms");
                 System.out.println("  (build.jar will be packaged after bootstrap runs)");
@@ -405,18 +415,18 @@ public class QravenCli {
                 generator.setStateWrittenByCaller(true);
                 generator.setIncremental(incrementalGeneration);
                 generator.setProgressListener((detail, current, total) ->
-                        System.err.print(ERASE_LINE + "  Generating " + current + "/" + total + " (" + detail + ")"));
+                        Status.progress("Generating " + current + "/" + total + " (" + detail + ")"));
                 generator.generate(modules, "build");
-                System.err.print(ERASE_LINE);
+                Status.eraseProgress();
 
                 System.out.println("Prepared the build of " + modules.size() + " modules in " +
                         (System.currentTimeMillis() - stepStart) + "ms");
 
                 stepStart = System.currentTimeMillis();
-                System.err.print("  Compiling and packaging build.jar...");
+                Status.progress("Compiling and packaging build.jar...");
                 generator.compileAndPackage("build");
                 timings.lap("compile + package build.jar");
-                System.err.print(ERASE_LINE);
+                Status.eraseProgress();
                 System.out.println("Packaged build.jar in " + (System.currentTimeMillis() - stepStart) + "ms");
 
                 Files.deleteIfExists(bootstrapJar);
@@ -467,9 +477,9 @@ public class QravenCli {
 
                 if (deferredMainGen != null) {
                     long stepStart = System.currentTimeMillis();
-                    System.err.print("  Packaging build.jar...");
+                    Status.progress("Packaging build.jar...");
                     deferredMainGen.compileAndPackage("build");
-                    System.err.print(ERASE_LINE);
+                    Status.eraseProgress();
                     System.out.println("Packaged build.jar in " + (System.currentTimeMillis() - stepStart) + "ms");
                     deferredMainGen = null;
                     if (pendingStateWrite != null) {
@@ -628,12 +638,15 @@ public class QravenCli {
         }
     }
 
+    private static final String KEY_FILE = "generation.key";
+
     private static void savePomPaths(Path outputDir, List<ModuleInfo> modules, Path projectDir) {
         try {
             List<String> relativePaths = modules.stream()
                     .map(m -> projectDir.relativize(m.getPomFile()).toString())
                     .toList();
             Files.writeString(outputDir.resolve("pom-paths.txt"), String.join("\n", relativePaths) + "\n");
+            Files.writeString(outputDir.resolve(KEY_FILE), GenerationEnvironment.key());
         } catch (IOException e) {
             // non-fatal: next check will fall back to tree walk
         }
@@ -658,6 +671,12 @@ public class QravenCli {
                         }
                     }
                 }
+            }
+
+            // a different environment (a -D, the JDK) can give different models even though no pom changed
+            Path keyFile = buildJar.getParent().resolve(KEY_FILE);
+            if (Files.exists(keyFile) && !Files.readString(keyFile).equals(GenerationEnvironment.key())) {
+                return "the system properties or JDK changed";
             }
 
             Path pomPathsFile = buildJar.getParent().resolve("pom-paths.txt");

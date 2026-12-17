@@ -69,7 +69,7 @@ class GenerationOutputTest {
         Path project = copy("antlr-project", tmp.resolve("project"));
         List<String> cmd = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", System.getProperty("java.class.path"), QravenCli.class.getName(),
-                "-p", project.toString(), "-nb", "-Dno-progress");
+                "-p", project.toString(), "-nb");
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         String raw = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(p.waitFor()).as(raw).isZero();
@@ -83,5 +83,59 @@ class GenerationOutputTest {
                     resolved.end() + 20).replace("\r", "\\r").replace("\u001b", "\\e")).isEqualTo(ERASE);
         }
         assertThat(found).as(raw).isGreaterThan(0);
+    }
+
+    private static String qraven(Path project, String... args) throws Exception {
+        List<String> cmd = new java.util.ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"), QravenCli.class.getName(), "-p", project.toString()));
+        cmd.addAll(List.of(args));
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        String raw = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(p.waitFor()).as(raw).isZero();
+        return raw;
+    }
+
+    @Test
+    void noProgressPrintsNoProgressLineWhileGenerating(@TempDir Path tmp) throws Exception {
+        Path project = copy("simple-jar", tmp.resolve("project"));
+        String raw = qraven(project, "-fg", "-nb", "-Dno-progress");
+        assertThat(raw).doesNotContain("Scanning modules").doesNotContain("\u001b").doesNotContain("\r");
+        assertThat(raw).contains("Scanned 1 modules");
+
+        // and without it, the progress is still shown
+        assertThat(qraven(project, "-fg", "-nb")).contains(ERASE);
+    }
+
+    @Test
+    void dPropertiesApplyToGenerationLikeInMaven(@TempDir Path tmp) throws Exception {
+        Path project = copy("simple-jar", tmp.resolve("project"));
+        Path pom = project.resolve("pom.xml");
+        Files.writeString(pom, Files.readString(pom).replace("</project>",
+                "<profiles><profile><id>p</id><activation><property><name>foo</name><value>bar</value></property>"
+                        + "</activation><properties><maven.compiler.release>21</maven.compiler.release></properties>"
+                        + "</profile></profiles></project>"));
+        String plain = qraven(project, "-fg", "-nb");
+        assertThat(release(qraven(project, "--dump-module", "simple-jar"))).isEqualTo("17");
+
+        String withD = qraven(project, "-Dfoo=bar", "-nb");
+        // the property is part of the generation environment, so it forces regeneration
+        assertThat(withD).contains("Regenerating");
+        assertThat(release(qraven(project, "--dump-module", "simple-jar"))).isEqualTo("21");
+    }
+
+    /** The value given to javac's --release, not any other number that happens to be in the dump. */
+    private static String release(String dump) {
+        Matcher m = Pattern.compile("\"--release\"\\s*,\\s*\"(\\d+)\"").matcher(dump);
+        assertThat(m.find()).as(dump).isTrue();
+        return m.group(1);
+    }
+
+    @Test
+    void onlyChangesThatCanAffectTheModelsForceRegeneration(@TempDir Path tmp) throws Exception {
+        Path project = copy("simple-jar", tmp.resolve("project"));
+        qraven(project, "-fg", "-nb");
+        assertThat(qraven(project, "-nb", "-Dno-progress")).contains("up to date");
+        assertThat(qraven(project, "-nb", "-Dfoo=bar")).contains("Regenerating");
+        assertThat(qraven(project, "-nb", "-Dfoo=bar", "-Dno-progress")).contains("up to date");
     }
 }
