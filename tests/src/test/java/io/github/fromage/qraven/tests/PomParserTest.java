@@ -706,6 +706,69 @@ class PomParserTest {
         }
     }
 
+    /**
+     * The reactor annotation processor expansion was a nested scan over all modules; it now uses a
+     * map from expected artifact path to module. The result must be identical to the former scan.
+     */
+    @Nested
+    class ReactorProcessorExpansionEquivalence {
+
+        /** The former algorithm, verbatim apart from taking the module list explicitly. */
+        static List<String> legacyExpand(List<String> declared, List<ModuleInfo> modules,
+                                         DependencyResolver resolver) {
+            Map<String, ModuleInfo> byArtifactId = new java.util.LinkedHashMap<>();
+            for (ModuleInfo m : modules) {
+                byArtifactId.put(m.getArtifactId(), m);
+            }
+            List<String> expanded = new java.util.ArrayList<>();
+            for (String path : declared) {
+                expanded.add(path);
+                for (ModuleInfo m : modules) {
+                    String expectedPath = resolver.expectedArtifactPath(m.getGroupId(), m.getArtifactId(), m.getVersion());
+                    if (expectedPath.equals(path)) {
+                        for (String cp : m.getCompileClasspath()) {
+                            if (!expanded.contains(cp) && !declared.contains(cp)) {
+                                expanded.add(cp);
+                            }
+                        }
+                        for (String depId : m.getReactorDependencies()) {
+                            ModuleInfo dep = byArtifactId.get(depId);
+                            if (dep != null) {
+                                String depPath = resolver.expectedArtifactPath(dep.getGroupId(), dep.getArtifactId(), dep.getVersion());
+                                if (!expanded.contains(depPath) && !declared.contains(depPath)) {
+                                    expanded.add(depPath);
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            return expanded.size() > declared.size() ? expanded : declared;
+        }
+
+        @Test
+        void sameResultAsLinearScan() {
+            int withProcessors = 0;
+            for (String project : List.of("with-annotation-processor", "per-compilation-processors", "multi-module")) {
+                DependencyResolver resolver = new DependencyResolver();
+                List<ModuleInfo> modules = new PomParser(TEST_PROJECTS.resolve(project), resolver).parseProject();
+                for (ModuleInfo m : modules) {
+                    if (!m.getDeclaredAnnotationProcessorPaths().isEmpty()) {
+                        withProcessors++;
+                        assertThat(m.getAnnotationProcessorPaths()).as(project + ":" + m.getArtifactId())
+                                .isEqualTo(legacyExpand(m.getDeclaredAnnotationProcessorPaths(), modules, resolver));
+                    }
+                    if (!m.getDeclaredTestAnnotationProcessorPaths().isEmpty()) {
+                        assertThat(m.getTestAnnotationProcessorPaths()).as(project + ":" + m.getArtifactId())
+                                .isEqualTo(legacyExpand(m.getDeclaredTestAnnotationProcessorPaths(), modules, resolver));
+                    }
+                }
+            }
+            assertThat(withProcessors).isPositive();
+        }
+    }
+
     @Nested
     class AnnotationProcessor {
 
