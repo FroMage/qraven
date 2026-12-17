@@ -283,4 +283,80 @@ class CodeStyleHelperTest {
             locked.toFile().setReadable(true);
         }
     }
+
+    // ---- atomic rewrite of user sources ----
+
+    private static final String UNSORTED_IMPORTS = "package com.test;\n\nimport org.foo.Bar;\nimport java.util.List;\n\npublic class Test {}\n";
+
+    private static void assertNoTempLeft(Path dir) throws IOException {
+        try (var files = Files.list(dir)) {
+            assertThat(files.map(p -> p.getFileName().toString())).containsExactly("Test.java");
+        }
+    }
+
+    @Test
+    void sortImports_rewriteKeepsPermissionsAndLeavesNoTemp(@TempDir Path dir) throws IOException {
+        Path file = writeJavaFile(dir, UNSORTED_IMPORTS);
+        Files.setPosixFilePermissions(file, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-x---"));
+        java.nio.file.attribute.FileTime old = java.nio.file.attribute.FileTime.fromMillis(1_000_000_000L);
+        Files.setLastModifiedTime(file, old);
+
+        assertThat(helper.sortImports(dir)).isEqualTo(1);
+
+        assertThat(Files.readString(file)).contains("import java.util.List;\n\nimport org.foo.Bar;");
+        assertThat(java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+                .isEqualTo("rwxr-x---");
+        assertThat(Files.getLastModifiedTime(file)).isGreaterThan(old);
+        assertNoTempLeft(dir);
+    }
+
+    @Test
+    void sortImports_unchangedFileIsNotRewritten(@TempDir Path dir) throws IOException {
+        Path file = writeJavaFile(dir, "package com.test;\n\nimport java.util.List;\n\npublic class Test {}\n");
+        Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.fromMillis(1_000_000_000L));
+        Object key = Files.readAttributes(file, "unix:ino").get("ino");
+
+        assertThat(helper.sortImports(dir)).isZero();
+
+        assertThat(Files.getLastModifiedTime(file).toMillis()).isEqualTo(1_000_000_000L);
+        assertThat(Files.readAttributes(file, "unix:ino").get("ino")).isEqualTo(key);
+        assertNoTempLeft(dir);
+    }
+
+    @Test
+    void sortImports_failedWriteLeavesOriginalIntact(@TempDir Path dir) throws IOException {
+        // A read-only directory refuses the sibling temp file: the original (itself writable, so an
+        // in-place write would succeed and could be truncated) must be untouched and nothing left behind.
+        Path file = writeJavaFile(dir, UNSORTED_IMPORTS);
+        assumeTrue(dir.toFile().setWritable(false) && !Files.isWritable(dir), "cannot make dir read-only (root?)");
+        try {
+            assertThatThrownBy(() -> helper.sortImports(dir)).isInstanceOf(RuntimeException.class);
+            assertThat(Files.readString(file)).isEqualTo(UNSORTED_IMPORTS);
+        } finally {
+            dir.toFile().setWritable(true);
+        }
+        assertNoTempLeft(dir);
+    }
+
+    @Test
+    void formatJava_rewriteKeepsPermissionsAndLeavesNoTemp(@TempDir Path root, @TempDir Path src) throws IOException {
+        String classpath = new BuildFileGenerator(root, root.resolve("out"), 1, new DependencyResolver())
+                .resolveJdtFormatterClasspath("2.27.0");
+        CodeStyleHelper jdt = new CodeStyleHelper(projectWithFormatConfig(root), classpath, null);
+        try {
+            Path file = writeJavaFile(src, UNFORMATTED_JAVA);
+            Files.setPosixFilePermissions(file, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr--"));
+            assertThat(jdt.formatJavaFiles(src)).isEqualTo(1);
+            assertThat(Files.readString(file)).contains("void method() {");
+            assertThat(java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+                    .isEqualTo("rwxr-xr--");
+            assertNoTempLeft(src);
+            // second run: unchanged, not rewritten
+            Object ino = Files.readAttributes(file, "unix:ino").get("ino");
+            assertThat(jdt.formatJavaFiles(src)).isZero();
+            assertThat(Files.readAttributes(file, "unix:ino").get("ino")).isEqualTo(ino);
+        } finally {
+            jdt.close();
+        }
+    }
 }
