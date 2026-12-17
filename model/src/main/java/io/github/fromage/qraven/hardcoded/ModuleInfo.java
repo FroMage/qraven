@@ -38,6 +38,8 @@ public class ModuleInfo {
     private boolean antlrVisitor;
     private boolean hasExtensionPlugin;
     private String platformPropertiesFileName;
+    /** quarkus-platform-bom-maven-plugin:generate-platform-descriptor: its settings (lists comma-separated), empty if none. */
+    private Map<String, String> platformDescriptor = new LinkedHashMap<>();
     private List<SourceGenerator> sourceGenerators = new ArrayList<>();
     private List<String> generatorPluginDependencies = new ArrayList<>();
     private List<String> generatorClasspath = new ArrayList<>();
@@ -253,6 +255,8 @@ public class ModuleInfo {
     public List<String> getAddedSourceDirs() { return addedSourceDirs; }
 
     /** Name of the file under target/classes to publish as a "properties" artifact, or null. */
+    public Map<String, String> getPlatformDescriptor() { return platformDescriptor; }
+    public void setPlatformDescriptor(Map<String, String> v) { this.platformDescriptor = v; }
     public String getPlatformPropertiesFileName() { return platformPropertiesFileName; }
     public void setPlatformPropertiesFileName(String v) { this.platformPropertiesFileName = v; }
 

@@ -1,0 +1,11 @@
+name: "Ext A"
+metadata:
+  labels:
+  - "legacy"
+  categories:
+  - "web"
+  integrates:
+  - name: "Thing"
+    artifact: "com.test.desc:ext-b"
+    version: "0.1"
+artifact: "com.test.desc:ext-a::jar:1.0.0"

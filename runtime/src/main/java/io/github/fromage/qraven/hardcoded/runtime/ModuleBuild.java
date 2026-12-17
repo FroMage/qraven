@@ -203,6 +203,8 @@ public abstract class ModuleBuild {
     public record SourceGenerator(String mainClass, List<String> arguments, String skipWhen) {}
     /** quarkus-platform-bom-maven-plugin:platform-properties: file under target/classes to publish, or null. */
     public String platformPropertiesFileName() { return null; }
+    /** quarkus-platform-bom-maven-plugin:generate-platform-descriptor: its settings, empty if the module has none. */
+    public Map<String, String> platformDescriptor() { return Map.of(); }
     /** quarkus-platform-bom-maven-plugin:flatten-platform-bom: flattened POM to install instead of pom.xml, or null. */
     public String flattenedPomFile() { return null; }
 
@@ -405,9 +407,15 @@ public abstract class ModuleBuild {
                 if (platformPropertiesFileName() != null) {
                     installPlatformProperties();
                 }
+                recordPhase("install", t);
+                if (!platformDescriptor().isEmpty()) {
+                    t = System.currentTimeMillis();
+                    if (progress != null) progress.phaseChanged(threadIdx, artifactId(), "generating platform descriptor", 0);
+                    installPlatformDescriptor();
+                    recordPhase("platform-descriptor", t);
+                }
                 mainBuildSucceeded = true;
                 mainBuildDone.complete(null);
-                recordPhase("install", t);
                 recordBuildData();
             } else {
                 if (incremental && isUpToDate()) {
@@ -1185,6 +1193,31 @@ public abstract class ModuleBuild {
         return pomFile();
     }
 
+    private Path installedPlatformDescriptor() {
+        return installedArtifactPath().resolveSibling(artifactId() + "-" + version() + "-" + version() + ".json");
+    }
+
+    /** quarkus-platform-bom-maven-plugin:generate-platform-descriptor */
+    private void installPlatformDescriptor() {
+        copyResources();
+        Path generated = new PlatformDescriptorGenerator(platformDescriptor(), groupId(), artifactId(), version(),
+                runtime.getProjectRoot().resolve(baseDir()), targetDir(),
+                Path.of(System.getProperty("user.home"), ".m2", "repository")).generate();
+        if (generated == null) {
+            return;
+        }
+        Path published = targetDir().resolve(generated.getFileName());
+        try {
+            if (!published.equals(generated)) {
+                Files.copy(generated, published, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            Files.createDirectories(installedPlatformDescriptor().getParent());
+            Files.copy(published, installedPlatformDescriptor(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new RuntimeException("[" + artifactId() + "] failed to install " + published, e);
+        }
+    }
+
     /** quarkus-platform-bom-maven-plugin:platform-properties */
     private void installPlatformProperties() {
         copyResources();
@@ -1337,6 +1370,10 @@ public abstract class ModuleBuild {
                     System.err.println("[incremental] [" + artifactId() + "] not up-to-date: flattened pom newer than artifact");
                     return false;
                 }
+                if (!platformDescriptor().isEmpty() && !Files.exists(installedPlatformDescriptor())) {
+                    System.err.println("[incremental] [" + artifactId() + "] not up-to-date: platform descriptor not installed");
+                    return false;
+                }
                 if (platformPropertiesFileName() != null) {
                     Path installedProps = installedArtifactPath().resolveSibling(
                             artifactId() + "-" + version() + ".properties");
@@ -1463,6 +1500,9 @@ public abstract class ModuleBuild {
         if (!Files.exists(installedArtifact)) return "installed artifact missing";
         // a change to a pom (its own, a parent's, a BOM's) shows in the build data, not in any timestamp
         if (!buildDataUnchanged(false)) return "build data changed or not recorded";
+        if (!platformDescriptor().isEmpty() && !Files.exists(installedPlatformDescriptor())) {
+            return "platform descriptor not installed";
+        }
         try {
             long artifactMtime = Files.getLastModifiedTime(installedArtifact).toMillis();
             for (JarExecution jar : jarExecutions()) {

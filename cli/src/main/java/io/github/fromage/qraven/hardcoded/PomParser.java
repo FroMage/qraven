@@ -247,12 +247,46 @@ public class PomParser {
             }
         }
 
+        addPlatformDescriptorBuildOrder(model, info, reactorGAs);
+
         if (!"pom".equals(info.getPackaging())) {
             resolver.setCurrentModule(info.getArtifactId());
             try {
                 resolveDependencies(model, info, reactorGAs, resolveTimings);
             } finally {
                 resolver.setCurrentModule(null);
+            }
+        }
+    }
+
+    /**
+     * The platform descriptor describes the extensions of the BOM from their installed jars, so the module that
+     * generates it is built after the BOM and after every reactor module it depends on, whatever their scope or type.
+     */
+    private void addPlatformDescriptorBuildOrder(Model model, ModuleInfo info, Set<String> reactorGAs) {
+        if (model.getBuild() == null) return;
+        for (Plugin plugin : model.getBuild().getPlugins()) {
+            if (!"quarkus-platform-bom-maven-plugin".equals(plugin.getArtifactId())) continue;
+            for (PluginExecution exec : plugin.getExecutions()) {
+                if (!exec.getGoals().contains("generate-platform-descriptor") || "none".equals(exec.getPhase())) continue;
+                List<String> ids = new ArrayList<>();
+                for (Dependency dep : model.getDependencies()) {
+                    if (reactorGAs.contains(dep.getGroupId() + ":" + dep.getArtifactId())) ids.add(dep.getArtifactId());
+                }
+                Xpp3Dom execConfig = (Xpp3Dom) exec.getConfiguration();
+                Xpp3Dom pluginConfig = (Xpp3Dom) plugin.getConfiguration();
+                String bomGroupId = extractConfigValue("bomGroupId", execConfig, pluginConfig);
+                String bomArtifactId = extractConfigValue("bomArtifactId", execConfig, pluginConfig);
+                if (bomArtifactId == null) bomArtifactId = info.getArtifactId().replaceFirst("-quarkus-platform-descriptor$", "");
+                if (reactorGAs.contains((bomGroupId != null ? bomGroupId : info.getGroupId()) + ":" + bomArtifactId)) {
+                    ids.add(bomArtifactId);
+                }
+                for (String id : ids) {
+                    if (!id.equals(info.getArtifactId()) && !info.getBuildOrderReactorDependencies().contains(id)) {
+                        info.getBuildOrderReactorDependencies().add(id);
+                    }
+                }
+                return;
             }
         }
     }
@@ -1394,6 +1428,9 @@ public class PomParser {
                     String fileName = extractConfigValue("propertiesFileName", execConfig, pluginConfig);
                     info.setPlatformPropertiesFileName(fileName != null ? fileName : "platform-properties.properties");
                 }
+                if (exec.getGoals().contains("generate-platform-descriptor") && !"none".equals(exec.getPhase())) {
+                    info.setPlatformDescriptor(platformDescriptorConfig(model, execConfig, pluginConfig));
+                }
                 if (exec.getGoals().contains("flatten-platform-bom")) {
                     List<String> excludeKeys = new ArrayList<>(
                             extractConfigList("excludeArtifactKeys", execConfig, pluginConfig));
@@ -1406,6 +1443,36 @@ public class PomParser {
             }
             return;
         }
+    }
+
+    private static final List<String> DESCRIPTOR_VALUES = List.of("quarkusCoreGroupId", "quarkusCoreArtifactId",
+            "bomGroupId", "bomArtifactId", "bomVersion", "overridesFile", "outputFile", "quarkusCoreVersion",
+            "upstreamQuarkusCoreVersion", "skipArtifactIdCheck", "skipBomCheck", "skipCategoryCheck",
+            "generateReleaseInfo");
+    private static final List<String> DESCRIPTOR_LISTS = List.of("metadataOverrideArtifacts", "ignoredGroupIds",
+            "ignoredArtifacts", "processGroupIds");
+
+    /** The settings of quarkus-platform-bom-maven-plugin:generate-platform-descriptor that the build needs. */
+    private Map<String, String> platformDescriptorConfig(Model model, Xpp3Dom execConfig, Xpp3Dom pluginConfig) {
+        Map<String, String> config = new LinkedHashMap<>();
+        config.put("generate", "true");
+        for (String name : DESCRIPTOR_VALUES) {
+            String value = extractConfigValue(name, execConfig, pluginConfig);
+            if (value != null) config.put(name, value);
+        }
+        for (String name : DESCRIPTOR_LISTS) {
+            List<String> values = extractConfigList(name, execConfig, pluginConfig);
+            if (!values.isEmpty()) config.put(name, String.join(",", values));
+        }
+        for (String unsupported : List.of("platformRelease", "extensionDependencyCheck")) {
+            for (Xpp3Dom c : new Xpp3Dom[] {execConfig, pluginConfig}) {
+                if (c != null && c.getChild(unsupported) != null) {
+                    warnings.add("[" + model.getArtifactId() + "] quarkus-platform-bom-maven-plugin:generate-platform-descriptor: <"
+                            + unsupported + "> is not supported and is ignored");
+                }
+            }
+        }
+        return config;
     }
 
     private List<String> extractConfigList(String elementName, Xpp3Dom execConfig, Xpp3Dom pluginConfig) {
