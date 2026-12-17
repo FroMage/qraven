@@ -12,6 +12,8 @@ import org.eclipse.aether.graph.Exclusion;
 import org.eclipse.aether.impl.DefaultServiceLocator;
 import org.eclipse.aether.repository.LocalRepository;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.repository.RepositoryPolicy;
+import org.eclipse.aether.transfer.ChecksumFailureException;
 import org.eclipse.aether.repository.WorkspaceReader;
 import org.eclipse.aether.repository.WorkspaceRepository;
 import org.eclipse.aether.resolution.ArtifactRequest;
@@ -173,7 +175,12 @@ public class DependencyResolver {
     }
 
     public DependencyResolver() {
-        this.localRepoPath = Path.of(System.getProperty("user.home"), ".m2", "repository");
+        this(Path.of(System.getProperty("user.home"), ".m2", "repository"), null);
+    }
+
+    /** @param repos the remote repositories, or null for the default ones (a test hook) */
+    DependencyResolver(Path localRepoPath, List<RemoteRepository> repos) {
+        this.localRepoPath = localRepoPath;
 
         DefaultServiceLocator locator = MavenRepositorySystemUtils.newServiceLocator();
         locator.addService(RepositoryConnectorFactory.class, BasicRepositoryConnectorFactory.class);
@@ -209,7 +216,7 @@ public class DependencyResolver {
             session.setSystemProperty(key, System.getProperty(key));
         }
 
-        this.remoteRepos = List.of(
+        this.remoteRepos = repos != null ? repos : List.of(
                 new RemoteRepository.Builder("central", "default",
                         "https://repo.maven.apache.org/maven2/").build(),
                 new RemoteRepository.Builder("gradle", "default",
@@ -487,20 +494,56 @@ public class DependencyResolver {
         return null;
     }
 
+    /**
+     * Resolves an artifact that qraven goes on to execute (protoc, protoc plugins). A checksum that is
+     * published but does not match fails the build; if the repository publishes no checksum at all we only
+     * warn, as Maven does. Normal dependency resolution is unaffected.
+     */
     public Path resolveClassifiedArtifact(String groupId, String artifactId, String version,
                                            String classifier, String extension) {
         Artifact artifact = new DefaultArtifact(groupId, artifactId, classifier, extension, version);
         ArtifactRequest request = new ArtifactRequest(artifact, remoteRepos, null);
         try {
-            ArtifactResult result = repoSystem.resolveArtifact(session, request);
+            DefaultRepositorySystemSession strict = new DefaultRepositorySystemSession(session);
+            strict.setChecksumPolicy(RepositoryPolicy.CHECKSUM_POLICY_FAIL);
+            ArtifactResult result;
+            try {
+                result = repoSystem.resolveArtifact(strict, request);
+            } catch (ArtifactResolutionException e) {
+                if (hasChecksumFailure(e, true) || !hasChecksumFailure(e, false)) {
+                    throw e;
+                }
+                // the policy "fail" also rejects artifacts without any published checksum: keep warn for those
+                warn("WARNING: No checksum published for " + artifact + ", it could not be verified");
+                result = repoSystem.resolveArtifact(session, request);
+            }
             if (result.isResolved()) {
                 return result.getArtifact().getFile().toPath();
             }
         } catch (ArtifactResolutionException e) {
+            if (hasChecksumFailure(e, true)) {
+                throw new IllegalStateException("Checksum mismatch for " + artifact
+                        + ", refusing to use the download: " + e.getMessage(), e);
+            }
             warn("WARNING: Could not resolve " + groupId + ":" + artifactId + ":" + version
                     + ":" + classifier + ":" + extension + ": " + e.getMessage());
         }
         return null;
+    }
+
+    /** Whether e carries a ChecksumFailureException; with mismatchOnly, one where a checksum was published. */
+    private static boolean hasChecksumFailure(Throwable e, boolean mismatchOnly) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            for (Throwable s : t.getSuppressed()) {
+                if (hasChecksumFailure(s, mismatchOnly)) {
+                    return true;
+                }
+            }
+            if (t instanceof ChecksumFailureException c && (!mismatchOnly || c.getExpected() != null && !c.getExpected().isEmpty())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public String resolveArtifactPath(String groupId, String artifactId, String version) {
