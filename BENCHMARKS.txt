@@ -3,6 +3,10 @@ Qraven Build Performance Benchmarks
 
 Project under test: quarkus-renarde (20 modules, ~140-290 deps per module)
 Machine: 1 CPU, 31GB RAM, Linux (Fedora)
+
+NOTE: the numbers in this file are historical (undated, measured before modules
+became data in state.cbor and before incremental generation). Re-measuring on a
+release build is tracked separately.
 Thread count: 1 (single-threaded builds for fair comparison)
 
 All times are wall-clock, measured with multiple runs to reduce variance.
@@ -186,8 +190,10 @@ Generate Phase Optimizations
 -----------------------------
 
 The generate phase parses all pom.xml files, resolves dependencies via Maven
-Resolver (Aether), scans extension JARs, and emits one Java source file per
-module. It runs once when POMs change.
+Resolver (Aether), scans extension JARs, and records the result in the generation state
+(state.cbor) and a small generated Build.java. (Originally it emitted one Java
+source file per module; the numbers below predate that change.) It runs when
+POMs change.
 
 1. Dependency resolution caching
    Problem: Many modules share the same external dependencies. Without caching,
@@ -258,8 +264,8 @@ module. It runs once when POMs change.
    Problem: Scanning all runtime dependency JARs for
    META-INF/quarkus-extension.properties at build time is slow.
    Fix: Move extension JAR scanning, codegen tool version scanning, and AP
-   cacheability checks to generation time. Store results in the generated
-   Java source files as hardcoded constants.
+   cacheability checks to generation time. Store results in the generation
+   state (state.cbor; originally hardcoded constants in generated sources).
    Result: Build time has zero JAR scanning overhead.
 
 8. Parallel POM parsing and resolution
