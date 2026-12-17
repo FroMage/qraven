@@ -1,6 +1,8 @@
 package io.github.fromage.qraven.tests;
 
 import io.github.fromage.qraven.hardcoded.ModuleInfo;
+import io.github.fromage.qraven.hardcoded.DependencyResolver;
+import io.github.fromage.qraven.hardcoded.PomParser;
 import io.github.fromage.qraven.hardcoded.StateStore;
 
 import org.apache.maven.model.Model;
@@ -25,6 +27,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.CRC32;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -121,6 +124,46 @@ class StateStoreTest {
         assertThat(state.find("c").orElseThrow().getArtifactId()).isEqualTo("c");
         assertThat(state.find("missing")).isEmpty();
         assertThat(state.modules()).extracting(ModuleInfo::getArtifactId).containsExactly("a", "b", "c");
+    }
+
+    @Test
+    void aChecksummedButUndecodableStateMakesIncrementalGenerationFallBack(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("pom.xml"), "<project><modelVersion>4.0.0</modelVersion>"
+                + "<groupId>com.test</groupId><artifactId>a</artifactId><version>1.0</version></project>");
+        ModuleInfo m = simple("a");
+        m.setPomFile(Path.of("/zmarker/pom.xml"));
+        Path file = dir.resolve("state.cbor");
+        StateStore.write(file, VERSION, ROOT, KEY, List.of(m));
+
+        // an unusable path (NUL) in the module, with the checksum fixed up so the outer validation still passes
+        byte[] data = Files.readAllBytes(file);
+        int at = new String(data, java.nio.charset.StandardCharsets.ISO_8859_1).indexOf("zmarker");
+        assertThat(at).isGreaterThan(0);
+        data[at] = 0;
+        int lenBytes = switch (data[1] & 0x1f) {
+            case 24 -> 1;
+            case 25 -> 2;
+            default -> 4;
+        };
+        int bodyLength = 0;
+        for (int i = 0; i < lenBytes; i++) {
+            bodyLength = (bodyLength << 8) | (data[2 + i] & 0xff);
+        }
+        int bodyStart = 2 + lenBytes;
+        CRC32 crc = new CRC32();
+        crc.update(data, bodyStart, bodyLength);
+        int crcAt = bodyStart + bodyLength;
+        assertThat(data[crcAt] & 0xff).isEqualTo(0x1a); // uint32
+        for (int i = 0; i < 4; i++) {
+            data[crcAt + 1 + i] = (byte) (crc.getValue() >> (24 - 8 * i));
+        }
+        Files.write(file, data);
+
+        StateStore.State state = StateStore.read(file, VERSION, ROOT, KEY).orElseThrow();
+        var result = new PomParser(dir, new DependencyResolver()).parseIncremental(state);
+
+        assertThat(result.usable()).isFalse();
+        assertThat(result.fallbackReason()).contains("could not be read");
     }
 
     @Test

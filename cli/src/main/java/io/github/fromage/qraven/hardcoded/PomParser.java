@@ -404,7 +404,13 @@ public class PomParser {
         quickDiscoverPoms(projectRoot.resolve("pom.xml"), projectRoot, pomEntries, reactorPoms);
         timings.lap("discover poms");
 
-        List<ModuleInfo> stored = state.modules();
+        List<ModuleInfo> stored;
+        try {
+            stored = state.modules();
+        } catch (RuntimeException e) {
+            // the state passed its checksum but a module does not decode: it cannot be trusted, regenerate
+            return IncrementalResult.fallback("the previous generation state could not be read: " + e);
+        }
         timings.lap("read state");
 
         Map<String, PomEntry> entriesByPom = new HashMap<>();
