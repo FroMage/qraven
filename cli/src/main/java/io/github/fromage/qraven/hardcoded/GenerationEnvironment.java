@@ -29,10 +29,19 @@ final class GenerationEnvironment {
             "java.", "javax.", "jdk.", "sun.", "com.sun.", "os.", "user.", "file.", "path.", "line.", "native.",
             "stdout.", "stderr.", "awt.", "surefire.", "basedir");
 
+    /**
+     * qraven's own options that are set as system properties but can never change a model, so toggling them must
+     * not force a regeneration. Deliberately explicit: other -D flags (skipTests, ...) may activate profiles.
+     */
+    private static final Set<String> NOT_MODEL_RELEVANT = Set.of("no-progress");
+
     private GenerationEnvironment() {
     }
 
     static boolean relevant(String property) {
+        if (NOT_MODEL_RELEVANT.contains(property)) {
+            return false;
+        }
         return STANDARD.contains(property) || JDK_NAMESPACES.stream().noneMatch(property::startsWith);
     }
 

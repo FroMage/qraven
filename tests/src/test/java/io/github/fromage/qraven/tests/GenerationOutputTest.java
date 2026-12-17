@@ -115,11 +115,27 @@ class GenerationOutputTest {
                         + "</activation><properties><maven.compiler.release>21</maven.compiler.release></properties>"
                         + "</profile></profiles></project>"));
         String plain = qraven(project, "-fg", "-nb");
-        assertThat(qraven(project, "--dump-module", "simple-jar")).contains("\"17\"");
+        assertThat(release(qraven(project, "--dump-module", "simple-jar"))).isEqualTo("17");
 
         String withD = qraven(project, "-Dfoo=bar", "-nb");
         // the property is part of the generation environment, so it forces regeneration
         assertThat(withD).contains("Regenerating");
-        assertThat(qraven(project, "--dump-module", "simple-jar")).contains("\"21\"").doesNotContain("\"17\"");
+        assertThat(release(qraven(project, "--dump-module", "simple-jar"))).isEqualTo("21");
+    }
+
+    /** The value given to javac's --release, not any other number that happens to be in the dump. */
+    private static String release(String dump) {
+        Matcher m = Pattern.compile("\"--release\"\\s*,\\s*\"(\\d+)\"").matcher(dump);
+        assertThat(m.find()).as(dump).isTrue();
+        return m.group(1);
+    }
+
+    @Test
+    void onlyChangesThatCanAffectTheModelsForceRegeneration(@TempDir Path tmp) throws Exception {
+        Path project = copy("simple-jar", tmp.resolve("project"));
+        qraven(project, "-fg", "-nb");
+        assertThat(qraven(project, "-nb", "-Dno-progress")).contains("up to date");
+        assertThat(qraven(project, "-nb", "-Dfoo=bar")).contains("Regenerating");
+        assertThat(qraven(project, "-nb", "-Dfoo=bar", "-Dno-progress")).contains("up to date");
     }
 }

@@ -48,7 +48,7 @@ class IncrementalGenerationTest {
         List<String> arguments = new ArrayList<>(List.of(args));
         boolean build = arguments.remove("+build");
         cmd.addAll(List.of("-cp", System.getProperty("java.class.path"), QravenCli.class.getName(),
-                "-p", project.toString(), "-Dno-progress"));
+                "-p", project.toString()));
         if (!build) {
             cmd.add("-nb");
         }
