@@ -979,6 +979,9 @@ public class PomParser {
         info.setPackaging(model.getPackaging() != null ? model.getPackaging() : "jar");
         info.setProjectName(model.getName());
         info.setProjectDescription(model.getDescription());
+        if (model.getPrerequisites() != null) {
+            info.setProjectMavenPrerequisite(model.getPrerequisites().getMaven());
+        }
         if (model.getParent() != null) {
             info.setParentGroupId(model.getParent().getGroupId());
             info.setParentArtifactId(model.getParent().getArtifactId());

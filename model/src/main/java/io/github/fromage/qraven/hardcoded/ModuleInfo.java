@@ -107,6 +107,8 @@ public class ModuleInfo {
     private String parentArtifactId;
     private String projectName;
     private String projectDescription;
+    /** The {@code prerequisites/maven} of the pom, the Maven version a maven-plugin requires. */
+    private String projectMavenPrerequisite;
     private List<ShadeExecution> shadeExecutions = new ArrayList<>();
     private List<JarExecution> jarExecutions = new ArrayList<>();
     /**
@@ -427,6 +429,9 @@ public class ModuleInfo {
 
     public String getProjectName() { return projectName; }
     public void setProjectName(String projectName) { this.projectName = projectName; }
+
+    public String getProjectMavenPrerequisite() { return projectMavenPrerequisite; }
+    public void setProjectMavenPrerequisite(String projectMavenPrerequisite) { this.projectMavenPrerequisite = projectMavenPrerequisite; }
 
     public String getProjectDescription() { return projectDescription; }
     public void setProjectDescription(String projectDescription) { this.projectDescription = projectDescription; }

@@ -10,6 +10,11 @@ public class GoMojo extends InsideBase {
     org.apache.maven.project.MavenProject project;
     @Parameter(name = "renamed", property = "fx.renamed")
     java.util.List<String> things;
+    @Deprecated
+    @Parameter(property = "fx.old")
+    String old;
+    @Parameter(property = "fx.grid")
+    int[][] grid;
     @Component(role = org.apache.maven.project.MavenProjectHelper.class, hint = "default")
     org.apache.maven.project.MavenProjectHelper helper2;
     public void execute() throws MojoExecutionException {}

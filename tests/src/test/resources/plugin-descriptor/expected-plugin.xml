@@ -15,6 +15,133 @@
   <requiredMavenVersion>3.9.6</requiredMavenVersion>
   <mojos>
     <mojo>
+      <goal>Alpha</goal>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <executePhase>fx-custom</executePhase>
+      <executeGoal>go</executeGoal>
+      <executeLifecycle>fxlife</executeLifecycle>
+      <implementation>acme.AlphaMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <threadSafe>false</threadSafe>
+      <parameters/>
+    </mojo>
+    <mojo>
+      <goal>beta</goal>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>compile</phase>
+      <executePhase>process-classes</executePhase>
+      <implementation>acme.BetaMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <deprecated>No reason given</deprecated>
+      <threadSafe>false</threadSafe>
+      <parameters>
+        <parameter>
+          <name>bare</name>
+          <type>java.util.Map</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>other</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>names</name>
+          <type>java.lang.String[]</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>outside</name>
+          <alias>fx.out-alias</alias>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>outsideRequired</name>
+          <type>java.lang.String</type>
+          <required>true</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <other implementation="java.io.File" default-value="x">${fx.beta.inside}</other>
+        <names implementation="java.lang.String[]">${fx.names}</names>
+        <outside implementation="java.lang.String" default-value="yes">${fx.outside}</outside>
+      </configuration>
+      <requirements>
+        <requirement>
+          <role>org.apache.maven.project.MavenProjectHelper</role>
+          <field-name>helper</field-name>
+        </requirement>
+      </requirements>
+    </mojo>
+    <mojo>
+      <goal>gamma</goal>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <executeGoal>outside-goal</executeGoal>
+      <implementation>acme.GammaMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <threadSafe>false</threadSafe>
+      <parameters>
+        <parameter>
+          <name>names</name>
+          <type>java.lang.String[]</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>outside</name>
+          <alias>fx.out-alias</alias>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>outsideRequired</name>
+          <type>java.lang.String</type>
+          <required>true</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <names implementation="java.lang.String[]">${fx.names}</names>
+        <outside implementation="java.lang.String" default-value="yes">${fx.outside}</outside>
+      </configuration>
+    </mojo>
+    <mojo>
       <goal>go</goal>
       <requiresDependencyResolution>compile+runtime</requiresDependencyResolution>
       <requiresDirectInvocation>false</requiresDirectInvocation>
@@ -32,8 +159,30 @@
       <threadSafe>true</threadSafe>
       <parameters>
         <parameter>
+          <name>grid</name>
+          <type>int[][]</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
           <name>inside</name>
           <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>names</name>
+          <type>java.lang.String[]</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>old</name>
+          <type>java.lang.String</type>
+          <deprecated>No reason given</deprecated>
           <required>false</required>
           <editable>true</editable>
           <description></description>
@@ -77,7 +226,10 @@
         </parameter>
       </parameters>
       <configuration>
+        <grid implementation="int[][]">${fx.grid}</grid>
         <inside implementation="java.io.File" default-value="${project.build.directory}">${fx.inside}</inside>
+        <names implementation="java.lang.String[]">${fx.names}</names>
+        <old implementation="java.lang.String">${fx.old}</old>
         <outside implementation="java.lang.String" default-value="yes">${fx.outside}</outside>
         <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
         <skip implementation="boolean" default-value="false">${fx.skip}</skip>

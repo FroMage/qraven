@@ -193,6 +193,7 @@ public abstract class ModuleBuild {
     public abstract Map<String, String> allReactorExtensionDeployments();
     public abstract String pluginName();
     public abstract String pluginDescription();
+    public abstract String pluginMavenPrerequisite();
     public List<ShadeExecution> shadeExecutions() { return List.of(); }
     /** Extra maven-jar-plugin:jar executions with a classifier. */
     public List<JarExecution> jarExecutions() { return List.of(); }
@@ -671,7 +672,7 @@ public abstract class ModuleBuild {
                     addReactorJars(this, descriptorCp, new HashSet<>());
                     MavenPluginDescriptorGenerator.generate(
                             classesDir(), groupId(), artifactId(), version(),
-                            pluginName(), pluginDescription(), descriptorCp);
+                            pluginName(), pluginDescription(), pluginMavenPrerequisite(), descriptorCp);
                     recordPhase("plugin-descriptor", t);
                 }
 
