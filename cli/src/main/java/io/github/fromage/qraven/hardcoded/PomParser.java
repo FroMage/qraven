@@ -585,11 +585,21 @@ public class PomParser {
         }
     }
 
-    private RawGAV quickParseGAV(Path pomFile) {
-        try (InputStream is = Files.newInputStream(pomFile)) {
+    private XMLInputFactory discoveryXmlFactory;
+
+    /** Created once: discovery is sequential, so the factory (not guaranteed thread-safe) is never shared across threads. */
+    private XMLInputFactory discoveryXmlFactory() {
+        if (discoveryXmlFactory == null) {
             XMLInputFactory factory = XMLInputFactory.newInstance();
             factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-            XMLStreamReader reader = factory.createXMLStreamReader(is);
+            discoveryXmlFactory = factory;
+        }
+        return discoveryXmlFactory;
+    }
+
+    private RawGAV quickParseGAV(Path pomFile) {
+        try (InputStream is = Files.newInputStream(pomFile)) {
+            XMLStreamReader reader = discoveryXmlFactory().createXMLStreamReader(is);
             try {
                 String groupId = null, artifactId = null, version = null;
                 String parentGroupId = null, parentVersion = null;
@@ -655,9 +665,7 @@ public class PomParser {
     private List<String> readModuleNames(Path pomFile) {
         List<String> modules = new ArrayList<>();
         try (InputStream is = Files.newInputStream(pomFile)) {
-            XMLInputFactory factory = XMLInputFactory.newInstance();
-            factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-            XMLStreamReader reader = factory.createXMLStreamReader(is);
+            XMLStreamReader reader = discoveryXmlFactory().createXMLStreamReader(is);
             try {
                 boolean inModules = false;
                 boolean inModule = false;
@@ -2828,6 +2836,7 @@ public class PomParser {
         for (ModuleInfo m : modules) {
             byArtifactId.put(m.getArtifactId(), m);
         }
+        Map<String, ModuleInfo> byExpectedPath = null;
         for (ModuleInfo info : modules) {
             if (!info.getDeclaredAnnotationProcessorPaths().isEmpty()) {
                 info.setAnnotationProcessorPaths(new ArrayList<>(info.getDeclaredAnnotationProcessorPaths()));
@@ -2835,38 +2844,44 @@ public class PomParser {
             if (!info.getDeclaredTestAnnotationProcessorPaths().isEmpty()) {
                 info.setTestAnnotationProcessorPaths(new ArrayList<>(info.getDeclaredTestAnnotationProcessorPaths()));
             }
-            List<String> expanded = expandReactorProcessors(info.getAnnotationProcessorPaths(), modules, byArtifactId);
+            if (byExpectedPath == null && !(info.getAnnotationProcessorPaths().isEmpty()
+                    && info.getTestAnnotationProcessorPaths().isEmpty())) {
+                byExpectedPath = new HashMap<>();
+                for (ModuleInfo m : modules) {
+                    // first module wins, as the former linear scan stopped at the first match
+                    byExpectedPath.putIfAbsent(
+                            resolver.expectedArtifactPath(m.getGroupId(), m.getArtifactId(), m.getVersion()), m);
+                }
+            }
+            List<String> expanded = expandReactorProcessors(info.getAnnotationProcessorPaths(), byExpectedPath, byArtifactId);
             if (expanded != null) info.setAnnotationProcessorPaths(expanded);
-            expanded = expandReactorProcessors(info.getTestAnnotationProcessorPaths(), modules, byArtifactId);
+            expanded = expandReactorProcessors(info.getTestAnnotationProcessorPaths(), byExpectedPath, byArtifactId);
             if (expanded != null) info.setTestAnnotationProcessorPaths(expanded);
         }
     }
 
     /** The paths plus the classpaths of the reactor processors among them, or null if nothing was added. */
-    private List<String> expandReactorProcessors(List<String> apPaths, List<ModuleInfo> modules,
+    private List<String> expandReactorProcessors(List<String> apPaths, Map<String, ModuleInfo> byExpectedPath,
                                                  Map<String, ModuleInfo> byArtifactId) {
         if (apPaths.isEmpty()) return null;
         List<String> expanded = new ArrayList<>();
         for (String path : apPaths) {
             expanded.add(path);
-            for (ModuleInfo m : modules) {
-                String expectedPath = resolver.expectedArtifactPath(m.getGroupId(), m.getArtifactId(), m.getVersion());
-                if (expectedPath.equals(path)) {
-                    for (String cp : m.getCompileClasspath()) {
-                        if (!expanded.contains(cp) && !apPaths.contains(cp)) {
-                            expanded.add(cp);
+            ModuleInfo m = byExpectedPath.get(path);
+            if (m != null) {
+                for (String cp : m.getCompileClasspath()) {
+                    if (!expanded.contains(cp) && !apPaths.contains(cp)) {
+                        expanded.add(cp);
+                    }
+                }
+                for (String depId : m.getReactorDependencies()) {
+                    ModuleInfo dep = byArtifactId.get(depId);
+                    if (dep != null) {
+                        String depPath = resolver.expectedArtifactPath(dep.getGroupId(), dep.getArtifactId(), dep.getVersion());
+                        if (!expanded.contains(depPath) && !apPaths.contains(depPath)) {
+                            expanded.add(depPath);
                         }
                     }
-                    for (String depId : m.getReactorDependencies()) {
-                        ModuleInfo dep = byArtifactId.get(depId);
-                        if (dep != null) {
-                            String depPath = resolver.expectedArtifactPath(dep.getGroupId(), dep.getArtifactId(), dep.getVersion());
-                            if (!expanded.contains(depPath) && !apPaths.contains(depPath)) {
-                                expanded.add(depPath);
-                            }
-                        }
-                    }
-                    break;
                 }
             }
         }
