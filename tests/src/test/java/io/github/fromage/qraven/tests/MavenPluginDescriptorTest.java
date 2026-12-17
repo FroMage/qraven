@@ -130,20 +130,61 @@ class MavenPluginDescriptorTest {
         Set<String> expected = flatten(res.resolve("expected-plugin.xml"));
         Set<String> actual = flatten(classes.resolve("META-INF/maven/plugin.xml"));
         assertThat(actual).isEqualTo(expected);
+        // the order of the mojos, of their parameters, configuration and requirements is the one of the plugin
+        assertThat(order(classes.resolve("META-INF/maven/plugin.xml"))).isEqualTo(order(res.resolve("expected-plugin.xml")));
+    }
+
+    private static List<String> order(Path file) throws Exception {
+        List<String> out = new ArrayList<>();
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
+        NodeList mojos = doc.getElementsByTagName("mojo");
+        for (int i = 0; i < mojos.getLength(); i++) {
+            Element mojo = (Element) mojos.item(i);
+            out.add("mojo " + mojo.getElementsByTagName("goal").item(0).getTextContent());
+            for (Element e : children(mojo, "parameters", "parameter")) {
+                out.add("  parameter " + children(e, "name").get(0).getTextContent());
+            }
+            for (Element e : children(mojo, "configuration", null)) {
+                out.add("  configuration " + e.getTagName());
+            }
+            for (Element e : children(mojo, "requirements", "requirement")) {
+                out.add("  requirement " + children(e, "field-name").get(0).getTextContent());
+            }
+        }
+        return out;
+    }
+
+    /** The child elements named {@code name} of the child element {@code parent} (or of {@code e}, when null). */
+    private static List<Element> children(Element e, String parent, String name) {
+        List<Element> out = new ArrayList<>();
+        for (Element p : children(e, parent)) {
+            out.addAll(children(p, name));
+        }
+        return out;
+    }
+
+    private static List<Element> children(Element e, String name) {
+        List<Element> out = new ArrayList<>();
+        NodeList nodes = e.getChildNodes();
+        for (int i = 0; i < nodes.getLength(); i++) {
+            if (nodes.item(i) instanceof Element c && (name == null || c.getTagName().equals(name))) {
+                out.add(c);
+            }
+        }
+        return out;
     }
 
     /**
-     * Known, out-of-scope differences with maven-plugin-plugin are dropped: executePhase, required*Version, the
-     * dependency list (derived from the m2 path), the empty mojo description and the empty configuration element
-     * of a parameter that has neither a property nor a default value.
+     * Known differences with maven-plugin-plugin are dropped: executePhase, required*Version, the dependency list
+     * (derived from the m2 paths of the classpath, which cannot tell the provided ones) and the descriptions
+     * (they come from the javadoc, which is not read; the fixture has none).
      */
     private static Set<String> flatten(Path file) throws Exception {
         Set<String> out = new TreeSet<>();
         Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
         flatten(doc.getDocumentElement(), "", out);
         out.removeIf(s -> s.startsWith("/plugin/dependencies") || s.startsWith("/plugin/required")
-                || s.contains("/executePhase") || s.endsWith("/mojo[go]/description=")
-                || s.startsWith("/plugin/mojos/mojo[go]/configuration/outsideRequired"));
+                || s.contains("/executePhase"));
         return out;
     }
 

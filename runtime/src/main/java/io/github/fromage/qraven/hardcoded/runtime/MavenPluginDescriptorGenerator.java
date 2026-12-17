@@ -9,10 +9,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.regex.Matcher;
@@ -63,12 +64,17 @@ public class MavenPluginDescriptorGenerator {
         appendElement(xml, 2, "inheritedByDefault", "true");
         xml.append("  <mojos>\n");
 
+        // sorted by goal, as maven-plugin-plugin does
+        List<AnnotationInstance> sortedMojos = new ArrayList<>();
         for (AnnotationInstance mojoAnn : mojos) {
-            if (mojoAnn.target().kind() != org.jboss.jandex.AnnotationTarget.Kind.CLASS) {
-                continue;
+            if (mojoAnn.target().kind() == org.jboss.jandex.AnnotationTarget.Kind.CLASS) {
+                sortedMojos.add(mojoAnn);
             }
-            ClassInfo mojoClass = mojoAnn.target().asClass();
-            generateMojo(xml, index, mojoClass, mojoAnn, classpath, new HashMap<>());
+        }
+        sortedMojos.sort(Comparator.comparing(m -> stringValue(m, "name", ""), String::compareToIgnoreCase));
+        Map<DotName, ClassInfo> external = new HashMap<>();
+        for (AnnotationInstance mojoAnn : sortedMojos) {
+            generateMojo(xml, index, mojoAnn.target().asClass(), mojoAnn, classpath, external);
         }
 
         xml.append("  </mojos>\n");
@@ -114,9 +120,7 @@ public class MavenPluginDescriptorGenerator {
         xml.append("    <mojo>\n");
         appendElement(xml, 6, "goal", goal);
 
-        String javadoc = "";
-        appendElement(xml, 6, "description", javadoc);
-
+        // no <description>: it comes from the javadoc, which is not read (see the class comment)
         if (!"NONE".equals(depResolution)) {
             appendElement(xml, 6, "requiresDependencyResolution", resolutionScopeToString(depResolution));
         }
@@ -138,48 +142,56 @@ public class MavenPluginDescriptorGenerator {
         appendElement(xml, 6, "executionStrategy", executionStrategy);
         appendElement(xml, 6, "threadSafe", String.valueOf(threadSafe));
 
-        Map<String, ParameterInfo> parameters = new LinkedHashMap<>();
-        List<ComponentInfo> components = new ArrayList<>();
+        // by field name, as maven-plugin-plugin sorts them; a field of a subclass replaces the one of a superclass
+        Map<String, ParameterInfo> parameters = new TreeMap<>();
+        Map<String, ComponentInfo> components = new TreeMap<>();
         collectFieldsFromHierarchy(index, mojoClass, parameters, components, classpath, external);
 
-        if (!parameters.isEmpty()) {
-            xml.append("      <parameters>\n");
-            for (Map.Entry<String, ParameterInfo> entry : parameters.entrySet()) {
-                ParameterInfo p = entry.getValue();
-                xml.append("        <parameter>\n");
-                appendElement(xml, 10, "name", entry.getKey());
-                if (p.alias != null && !p.alias.isEmpty()) {
-                    appendElement(xml, 10, "alias", p.alias);
-                }
-                appendElement(xml, 10, "type", p.type);
-                appendElement(xml, 10, "required", String.valueOf(p.required));
-                appendElement(xml, 10, "editable", String.valueOf(!p.readonly));
-                appendElement(xml, 10, "description", "");
-                xml.append("        </parameter>\n");
+        xml.append("      <parameters>\n");
+        for (ParameterInfo p : parameters.values()) {
+            xml.append("        <parameter>\n");
+            appendElement(xml, 10, "name", p.name);
+            if (p.alias != null && !p.alias.isEmpty()) {
+                appendElement(xml, 10, "alias", p.alias);
             }
-            xml.append("      </parameters>\n");
+            appendElement(xml, 10, "type", p.type);
+            appendElement(xml, 10, "required", String.valueOf(p.required));
+            appendElement(xml, 10, "editable", String.valueOf(!p.readonly));
+            appendElement(xml, 10, "description", "");
+            xml.append("        </parameter>\n");
+        }
+        xml.append("      </parameters>\n");
 
-            xml.append("      <configuration>\n");
-            for (Map.Entry<String, ParameterInfo> entry : parameters.entrySet()) {
-                ParameterInfo p = entry.getValue();
-                String name = entry.getKey();
-                xml.append("        <").append(name);
-                xml.append(" implementation=\"").append(escapeXml(p.type)).append("\"");
-                if (p.defaultValue != null && !p.defaultValue.isEmpty()) {
-                    xml.append(" default-value=\"").append(escapeXml(p.defaultValue)).append("\"");
-                }
-                xml.append(">");
-                if (p.property != null && !p.property.isEmpty()) {
-                    xml.append("${").append(escapeXml(p.property)).append("}");
-                }
-                xml.append("</").append(name).append(">\n");
+        // only the parameters with a default value or a property, as maven-plugin-plugin does
+        List<ParameterInfo> configured = new ArrayList<>();
+        for (ParameterInfo p : parameters.values()) {
+            if (!p.defaultValue.isEmpty() || !p.property.isEmpty()) {
+                configured.add(p);
             }
+        }
+        if (!configured.isEmpty()) {
+            xml.append("      <configuration>\n");
+        }
+        for (ParameterInfo p : configured) {
+            String name = p.name;
+            xml.append("        <").append(name);
+            xml.append(" implementation=\"").append(escapeXml(p.type)).append("\"");
+            if (!p.defaultValue.isEmpty()) {
+                xml.append(" default-value=\"").append(escapeXml(p.defaultValue)).append("\"");
+            }
+            xml.append(">");
+            if (!p.property.isEmpty()) {
+                xml.append("${").append(escapeXml(p.property)).append("}");
+            }
+            xml.append("</").append(name).append(">\n");
+        }
+        if (!configured.isEmpty()) {
             xml.append("      </configuration>\n");
         }
 
         if (!components.isEmpty()) {
             xml.append("      <requirements>\n");
-            for (ComponentInfo c : components) {
+            for (ComponentInfo c : components.values()) {
                 xml.append("        <requirement>\n");
                 appendElement(xml, 10, "role", c.role);
                 if (c.hint != null && !c.hint.isEmpty()) {
@@ -195,7 +207,7 @@ public class MavenPluginDescriptorGenerator {
     }
 
     private static void collectFieldsFromHierarchy(Index index, ClassInfo classInfo,
-            Map<String, ParameterInfo> parameters, List<ComponentInfo> components,
+            Map<String, ParameterInfo> parameters, Map<String, ComponentInfo> components,
             List<String> classpath, Map<DotName, ClassInfo> external) {
         if (classInfo == null) return;
 
@@ -204,7 +216,10 @@ public class MavenPluginDescriptorGenerator {
             ClassInfo superClass = index.getClassByName(superName);
             if (superClass == null) {
                 // superclass lives in another module or jar: read it from the classpath
-                superClass = external.computeIfAbsent(superName, n -> loadFromClasspath(n, classpath));
+                if (!external.containsKey(superName)) {
+                    external.put(superName, loadFromClasspath(superName, classpath));
+                }
+                superClass = external.get(superName);
             }
             if (superClass != null) {
                 collectFieldsFromHierarchy(index, superClass, parameters, components, classpath, external);
@@ -225,7 +240,8 @@ public class MavenPluginDescriptorGenerator {
                     name = field.name();
                 }
                 info.alias = stringValue(paramAnn, "alias", "");
-                parameters.put(name, info);
+                info.name = name;
+                parameters.put(field.name(), info);
                 continue;
             }
 
@@ -240,7 +256,7 @@ public class MavenPluginDescriptorGenerator {
                 }
                 info.hint = stringValue(compAnn, "hint", "");
                 info.fieldName = field.name();
-                components.add(info);
+                components.put(field.name(), info);
             }
         }
     }
@@ -403,6 +419,7 @@ public class MavenPluginDescriptorGenerator {
     }
 
     private static class ParameterInfo {
+        String name;
         String type;
         boolean required;
         boolean readonly;
