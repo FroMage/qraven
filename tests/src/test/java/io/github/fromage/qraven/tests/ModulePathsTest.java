@@ -95,4 +95,84 @@ class ModulePathsTest {
         assertThat(result.modulePath()).containsExactly(exploded.toString());
         assertThat(result.classpath()).containsExactly(lib.toString());
     }
+
+    /** The algorithm before descriptors were kept between the two passes: every element is described twice. */
+    private static ModulePaths.Result oldResolve(String mainName, List<String> requiresOfMain, List<String> classpath) {
+        java.util.Map<String, java.lang.module.ModuleDescriptor> byName = new java.util.HashMap<>();
+        java.util.Map<String, String> pathOfName = new java.util.LinkedHashMap<>();
+        for (String element : classpath) {
+            var d = oldDescribe(Path.of(element));
+            if (d != null && d.name() != null && !byName.containsKey(d.name())) {
+                byName.put(d.name(), d);
+                pathOfName.put(d.name(), element);
+            }
+        }
+        java.util.Set<String> required = new java.util.HashSet<>();
+        required.add(mainName);
+        java.util.Deque<String> todo = new java.util.ArrayDeque<>(requiresOfMain);
+        while (!todo.isEmpty()) {
+            String name = todo.pop();
+            var d = byName.get(name);
+            if (d != null && required.add(name)) {
+                for (var r : d.requires()) todo.push(r.name());
+            }
+        }
+        List<String> modulePath = new java.util.ArrayList<>();
+        List<String> remaining = new java.util.ArrayList<>();
+        java.util.Set<String> collected = new java.util.HashSet<>();
+        for (String element : classpath) {
+            var d = oldDescribe(Path.of(element));
+            if (d != null && required.contains(d.name()) && !d.name().equals(mainName) && collected.add(d.name())
+                    && element.equals(pathOfName.get(d.name()))) {
+                modulePath.add(element);
+            } else {
+                remaining.add(element);
+            }
+        }
+        return new ModulePaths.Result(mainName, modulePath, remaining);
+    }
+
+    private static java.lang.module.ModuleDescriptor oldDescribe(Path element) {
+        try {
+            if (Files.isRegularFile(element)) {
+                if (!element.getFileName().toString().endsWith(".jar")) return null;
+            } else if (!Files.isRegularFile(element.resolve("module-info.class"))) {
+                return null;
+            }
+            var found = java.lang.module.ModuleFinder.of(element).findAll();
+            return found.size() == 1 ? found.iterator().next().descriptor() : null;
+        } catch (java.lang.module.FindException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    @Test
+    void resolveGivesTheSameResultAsDescribingEveryElementTwice(@TempDir Path dir) throws Exception {
+        Path base = moduleJar(dir, "base", "module base { exports p1; }", "p1");
+        Path mid = moduleJar(dir, "mid", "module mid { requires transitive base; exports p2; }", base, "p2");
+        Path unrelated = moduleJar(dir, "unrelated", "module unrelated { exports p3; }", "p3");
+        Path automatic = plainJar(dir, "legacy-lib", "legacy.lib");
+        Path plain = plainJar(dir, "plain-1.0", null);
+        Path versioned = plainJar(dir, "other-lib-2.1", null);
+        Path bad = dir.resolve("bad.jar");
+        Files.writeString(bad, "this is not a zip file");
+        Path notJar = dir.resolve("notes.txt");
+        Files.writeString(notJar, "x");
+        Path exploded = dir.resolve("base-classes");
+        Path missing = dir.resolve("missing.jar");
+        Path appInfo = dir.resolve("module-info.java");
+        Files.writeString(appInfo, "module app { requires mid; requires static legacy.lib; requires other.lib; }");
+
+        List<String> classpath = List.of(unrelated.toString(), bad.toString(), mid.toString(), automatic.toString(),
+                plain.toString(), notJar.toString(), exploded.toString(), base.toString(), missing.toString(),
+                versioned.toString(), mid.toString());
+
+        ModulePaths.Result actual = ModulePaths.resolve(appInfo, classpath);
+        ModulePaths.Result expected = oldResolve("app", List.of("mid", "legacy.lib", "other.lib"), classpath);
+
+        assertThat(actual).isEqualTo(expected);
+        assertThat(actual.modulePath()).containsExactly(mid.toString(), automatic.toString(), exploded.toString(),
+                versioned.toString());
+        assertThat(actual.classpath()).contains(bad.toString(), base.toString());
+    }
 }
