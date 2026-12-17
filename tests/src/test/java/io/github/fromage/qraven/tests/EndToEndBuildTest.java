@@ -5,6 +5,7 @@ import io.github.fromage.qraven.hardcoded.DependencyResolver;
 import io.github.fromage.qraven.hardcoded.ModuleInfo;
 import io.github.fromage.qraven.hardcoded.PomParser;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -17,6 +18,14 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class EndToEndBuildTest {
+
+    @AfterAll
+    static void removeInstalledArtifacts() throws IOException {
+        TestRepo.removeInstalled("simple-jar", "multi-module-parent", "core", "util", "app",
+                "resources-and-filtering", "jandex-project", "manifest-entries", "test-compilation-parent", "lib",
+                "lib-testutils", "with-annotation-processor-parent", "test-processor", "ap-app",
+                "optional-deps-parent", "optional-lib");
+    }
 
     static final Path TEST_PROJECTS = Path.of(System.getProperty("user.dir"))
             .getParent().resolve("test-projects");
