@@ -27,17 +27,31 @@ jobs:
 
       - name: Determine release version
         id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "release=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          if [ -n "$INPUT_VERSION" ]; then
+            v="$INPUT_VERSION"
           else
-            v=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)
-            echo "release=${v%-SNAPSHOT}" >> "$GITHUB_OUTPUT"
+            v=$(mvn -B help:evaluate -Dexpression=project.version -q -DforceStdout)
+            v="${v%-SNAPSHOT}"
           fi
-          echo "Releasing version: $(grep release "$GITHUB_OUTPUT" | cut -d= -f2)"
+          if ! [[ "$v" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "Invalid release version: '$v'" >&2
+            exit 1
+          fi
+          echo "release=$v" >> "$GITHUB_OUTPUT"
+          echo "Releasing version: $v"
 
+      # Commit the release version so that the tag created by JReleaser does not point to a commit with -SNAPSHOT poms.
       - name: Set release version
-        run: mvn versions:set -DnewVersion=${{ steps.version.outputs.release }} -DgenerateBackupPoms=false
+        env:
+          RELEASE: ${{ steps.version.outputs.release }}
+        run: |
+          mvn -B versions:set -DnewVersion="$RELEASE" -DgenerateBackupPoms=false
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -a -m "Release $RELEASE"
 
       - name: Build
         run: mvn -B install -DskipTests
@@ -57,17 +71,16 @@ jobs:
 
       - name: Bump to next SNAPSHOT version
         id: bump
+        env:
+          RELEASE: ${{ steps.version.outputs.release }}
         run: |
-          IFS='.' read -r major minor patch <<< "${{ steps.version.outputs.release }}"
+          IFS='.' read -r major minor patch <<< "$RELEASE"
           if [ -n "$patch" ]; then
             next="${major}.${minor}.$((patch + 1))-SNAPSHOT"
           else
             next="${major}.$((minor + 1))-SNAPSHOT"
           fi
-          git checkout -- .
-          mvn versions:set -DnewVersion="$next" -DgenerateBackupPoms=false
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          mvn -B versions:set -DnewVersion="$next" -DgenerateBackupPoms=false
           git commit -a -m "Bump version to $next"
           git push
           echo "next=$next" >> "$GITHUB_OUTPUT"
