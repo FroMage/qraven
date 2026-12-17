@@ -737,7 +737,10 @@ public abstract class ModuleBuild {
                     QuarkusBuildHelper.run(this, dependencies);
                     recordPhase("quarkus-build", t);
                 }
-                recordBuildData();
+                if (!hasTestOrdering()) {
+                    // with test ordering, doTestCompilation records it once the tests compiled
+                    recordBuildData();
+                }
             }
 
             if (!hasTestOrdering()) {
@@ -871,6 +874,10 @@ public abstract class ModuleBuild {
                     }
                 }
                 compileTests(testCp, added, mainBuildSkipFormat);
+            }
+            if (!skippedIncremental) {
+                // only now: a failed test compilation must not leave a fingerprint that makes the next run skip the module
+                recordBuildData();
             }
             buildSucceeded = true;
             if (progress != null) {
