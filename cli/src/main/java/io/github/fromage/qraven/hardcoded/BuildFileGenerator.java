@@ -361,6 +361,23 @@ public class BuildFileGenerator {
         compileAndPackage("build");
     }
 
+    private long jarTimestamp = -1;
+
+    /**
+     * When the generation this jar belongs to started. The jar is stamped with it instead of the time packaging ended:
+     * a pom edited while generating is then newer than the jar, so the next run regenerates instead of trusting a
+     * model that was read before the edit.
+     */
+    public void setJarTimestamp(long millis) {
+        this.jarTimestamp = millis;
+    }
+
+    private void stampJar(Path jar) throws IOException {
+        if (jarTimestamp >= 0) {
+            Files.setLastModifiedTime(jar, java.nio.file.attribute.FileTime.fromMillis(jarTimestamp));
+        }
+    }
+
     public void compileAndPackage(String buildName) throws IOException {
         Path srcDir = outputDir.resolve(buildName + "-src");
         Path classesDir = outputDir.resolve(buildName + "-classes");
@@ -379,7 +396,12 @@ public class BuildFileGenerator {
         boolean unchanged = reused && !mainChanged && Files.exists(buildJar);
         if (unchanged) {
             // nothing changed: the jar is current, just record that it was checked
-            Files.setLastModifiedTime(buildJar, java.nio.file.attribute.FileTime.from(java.time.Instant.now()));
+            // (stamped with the generation start, like a repackaged jar)
+            if (jarTimestamp >= 0) {
+                stampJar(buildJar);
+            } else {
+                Files.setLastModifiedTime(buildJar, java.nio.file.attribute.FileTime.from(java.time.Instant.now()));
+            }
             return;
         }
         deleteClassFiles(classesDir, "Build");
@@ -415,6 +437,7 @@ public class BuildFileGenerator {
 
         runtimeClasspath = substituteReactorVersions(runtimeClasspath);
         createBuildJar(classesDir, runtimeClasspath, buildJar);
+        stampJar(buildJar);
     }
 
     private static void deleteClassFiles(Path classesDir, String className) throws IOException {
