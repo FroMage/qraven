@@ -6,9 +6,11 @@ import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -131,6 +133,7 @@ public class BuildOrchestrator {
             }
         }
 
+        checkForCycles(modules);
         Map<String, Integer> forwardReach = computeForwardReach(modules);
         Comparator<ModuleBuild> byPriority = Comparator.comparingInt(
                 (ModuleBuild m) -> forwardReach.getOrDefault(m.artifactId(), 0)).reversed();
@@ -559,6 +562,55 @@ public class BuildOrchestrator {
         return result.toString();
     }
 
+    /**
+     * Fails with the module names when the scheduler would hang. In {@code ModuleBuild.buildAsync} a module's
+     * main build waits only for the main build of its {@code getDependencies()}, and its test compilation
+     * (the module's own future) waits for the main build of the test and build-order dependencies and for the
+     * whole future of the test-jar dependencies. So only a cycle over the main dependencies or over the
+     * test-jar dependencies can hang; test and build-order edges, and the deployment classpath wiring,
+     * never block a main build and are legitimately part of back edges (a test-scope dependency on a module that
+     * depends on this one through its extension wiring).
+     */
+    public static void checkForCycles(List<ModuleBuild> modules) {
+        checkForCycles(modules, ModuleBuild::getDependencies);
+        checkForCycles(modules, ModuleBuild::getTestJarDependencies);
+    }
+
+    private static void checkForCycles(List<ModuleBuild> modules,
+                                       java.util.function.Function<ModuleBuild, List<ModuleBuild>> edges) {
+        Map<ModuleBuild, Boolean> state = new java.util.IdentityHashMap<>(); // TRUE = on the path, FALSE = done
+        Deque<ModuleBuild> path = new ArrayDeque<>();
+        for (ModuleBuild m : modules) {
+            if (!state.containsKey(m)) {
+                findCycle(m, edges, state, path);
+            }
+        }
+    }
+
+    private static void findCycle(ModuleBuild m, java.util.function.Function<ModuleBuild, List<ModuleBuild>> edges,
+                                  Map<ModuleBuild, Boolean> state, Deque<ModuleBuild> path) {
+        state.put(m, Boolean.TRUE);
+        path.addLast(m);
+        for (ModuleBuild d : edges.apply(m)) {
+            Boolean s = state.get(d);
+            if (s == null) {
+                findCycle(d, edges, state, path);
+            } else if (s) {
+                List<String> cycle = new ArrayList<>();
+                boolean in = false;
+                for (ModuleBuild v : path) {
+                    in |= v == d;
+                    if (in) cycle.add(v.artifactId());
+                }
+                cycle.add(d.artifactId());
+                throw new IllegalStateException("Dependency cycle between modules (the build would hang): "
+                        + String.join(" -> ", cycle));
+            }
+        }
+        path.removeLast();
+        state.put(m, Boolean.FALSE);
+    }
+
     private Map<String, Integer> computeForwardReach(List<ModuleBuild> modules) {
         Map<String, List<String>> dependents = new HashMap<>();
         for (ModuleBuild m : modules) {
@@ -573,37 +625,22 @@ public class BuildOrchestrator {
             }
         }
         Map<String, Integer> result = new HashMap<>();
-        Set<String> visiting = new LinkedHashSet<>();
         for (ModuleBuild m : modules) {
-            computeForwardReachRecursive(m.artifactId(), dependents, result, visiting);
+            computeForwardReachRecursive(m.artifactId(), dependents, result);
         }
         return result;
     }
 
     private int computeForwardReachRecursive(String id, Map<String, List<String>> dependents,
-                                              Map<String, Integer> cache, Set<String> visiting) {
+                                              Map<String, Integer> cache) {
         if (cache.containsKey(id)) {
-            if (visiting.contains(id)) {
-                // Back edge: the modules from id to the end of the current path form a cycle.
-                List<String> cycle = new ArrayList<>();
-                boolean in = false;
-                for (String v : visiting) {
-                    in |= v.equals(id);
-                    if (in) cycle.add(v);
-                }
-                cycle.add(id);
-                throw new IllegalStateException("Dependency cycle between modules (the build would hang): "
-                        + String.join(" -> ", cycle));
-            }
             return cache.get(id);
         }
         cache.put(id, 0);
-        visiting.add(id);
         int max = 0;
         for (String depId : dependents.getOrDefault(id, List.of())) {
-            max = Math.max(max, 1 + computeForwardReachRecursive(depId, dependents, cache, visiting));
+            max = Math.max(max, 1 + computeForwardReachRecursive(depId, dependents, cache));
         }
-        visiting.remove(id);
         cache.put(id, max);
         return max;
     }
