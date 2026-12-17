@@ -56,6 +56,7 @@ public class PomParser {
     private record RawGAV(String groupId, String artifactId, String version) {}
 
     private final Path projectRoot;
+    private final Path outputDir;
     private final DependencyResolver resolver;
     private final ThreadLocal<ModelBuilder> threadLocalModelBuilder =
             ThreadLocal.withInitial(() -> new DefaultModelBuilderFactory().newInstance());
@@ -68,7 +69,12 @@ public class PomParser {
     private PhaseTimings timings = new PhaseTimings();
 
     public PomParser(Path projectRoot, DependencyResolver resolver) {
+        this(projectRoot, projectRoot.resolve("target/qraven"), resolver);
+    }
+
+    public PomParser(Path projectRoot, Path outputDir, DependencyResolver resolver) {
         this.projectRoot = projectRoot;
+        this.outputDir = outputDir;
         this.resolver = resolver;
         this.localRepoDir = resolver.getLocalRepoPath();
         resolver.setWarningConsumer(warnings::add);
@@ -347,7 +353,7 @@ public class PomParser {
 
     private void writeGenerateLog(List<String> resolveTimings, String header) {
         try {
-            Path logDir = projectRoot.resolve("target/qraven");
+            Path logDir = outputDir;
             Files.createDirectories(logDir);
             LogRotator.rotate(logDir, "generate");
             StringBuilder logContent = new StringBuilder();
@@ -560,7 +566,7 @@ public class PomParser {
         }
         String report = resolver.unresolvedReport();
         try {
-            Path logFile = projectRoot.resolve("target/qraven/generate.log");
+            Path logFile = outputDir.resolve("generate.log");
             Files.createDirectories(logFile.getParent());
             String existing = Files.exists(logFile) ? Files.readString(logFile) : "";
             if (!existing.contains("ERROR: ")) {

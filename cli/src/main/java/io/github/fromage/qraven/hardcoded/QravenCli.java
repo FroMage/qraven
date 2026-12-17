@@ -26,13 +26,17 @@ public class QravenCli {
     private static final String RUNTIME_ARTIFACT_ID = "qraven-runtime";
     private static final String RUNTIME_VERSION = loadVersion();
 
+    /** Output directory when given with -o, so the error hint points at the real generate.log. */
+    private static volatile Path explicitOutputDir;
+
     public static void main(String[] args) throws Exception {
         try {
             run(args);
         } catch (DependencyResolver.UnresolvedDependenciesException e) {
             Status.eraseProgress();
             System.err.println("ERROR: " + e.getMessage());
-            System.err.println("Nothing was built. Details are in target/qraven/generate.log.");
+            System.err.println("Nothing was built. Details are in "
+                    + (explicitOutputDir == null ? "target/qraven" : explicitOutputDir) + "/generate.log.");
             printReportBugHint();
             System.exit(1);
         } catch (Exception e) {
@@ -42,9 +46,9 @@ public class QravenCli {
         }
     }
 
-    private static PomParser newParser(Path projectDir, DependencyResolver resolver, PhaseTimings timings,
-            int threads) {
-        PomParser parser = new PomParser(projectDir, resolver);
+    private static PomParser newParser(Path projectDir, Path outputDir, DependencyResolver resolver,
+            PhaseTimings timings, int threads) {
+        PomParser parser = new PomParser(projectDir, outputDir, resolver);
         parser.setPhaseTimings(timings);
         parser.setThreads(threads);
         parser.setProgressListener((phase, detail, current, total) -> {
@@ -235,7 +239,9 @@ public class QravenCli {
             }
         }
 
-        if (outputDir == null) {
+        if (outputDir != null) {
+            explicitOutputDir = outputDir;
+        } else {
             outputDir = projectDir.resolve("target/qraven");
         }
 
@@ -290,7 +296,7 @@ public class QravenCli {
             long totalStart = System.currentTimeMillis();
 
             PhaseTimings timings = new PhaseTimings();
-            PomParser parser = newParser(projectDir, resolver, timings, threads);
+            PomParser parser = newParser(projectDir, outputDir, resolver, timings, threads);
             Path stateFile = outputDir.resolve(STATE_FILE);
             String generationKey = GenerationEnvironment.key();
 
@@ -330,7 +336,7 @@ public class QravenCli {
                     System.out.println("Incremental generation not possible (" + why
                             + "), regenerating everything");
                     resolver.clearUnresolved();
-                    parser = newParser(projectDir, resolver, timings, threads);
+                    parser = newParser(projectDir, outputDir, resolver, timings, threads);
                 }
             }
             // from here on the generated files change; they only go with the state again once this generation has
@@ -440,7 +446,7 @@ public class QravenCli {
             timings.lap("other");
             System.out.println(timings.report());
             try {
-                Files.writeString(projectDir.resolve("target/qraven/generate.log"), "\n" + timings.report(),
+                Files.writeString(outputDir.resolve("generate.log"), "\n" + timings.report(),
                         java.nio.charset.StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             } catch (IOException e) {
                 // best effort
