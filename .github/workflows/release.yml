@@ -49,6 +49,17 @@ jobs:
           RELEASE: ${{ steps.version.outputs.release }}
         run: |
           mvn -B versions:set -DnewVersion="$RELEASE" -DgenerateBackupPoms=false
+          # jbang-catalog.json points at the released qraven-cli, so `jbang qraven@fromage/qraven` runs the latest release.
+          # The next-SNAPSHOT bump below does not touch it: it stays pinned to the released version.
+          catalog=jbang-catalog.json
+          ref='io\.github\.fromage\.qraven:qraven-cli:[^"]*"'
+          if [ "$(grep -c "$ref" "$catalog")" != 1 ]; then
+            echo "Expected exactly one qraven-cli script-ref in $catalog" >&2
+            exit 1
+          fi
+          sed -i "s|\(io\.github\.fromage\.qraven:qraven-cli:\)[^\"]*\"|\1$RELEASE\"|" "$catalog"
+          python3 -m json.tool "$catalog" > /dev/null
+          grep -q "io.github.fromage.qraven:qraven-cli:$RELEASE\"" "$catalog"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git commit -a -m "Release $RELEASE"
