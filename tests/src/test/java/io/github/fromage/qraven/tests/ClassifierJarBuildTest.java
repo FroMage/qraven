@@ -5,6 +5,7 @@ import io.github.fromage.qraven.hardcoded.DependencyResolver;
 import io.github.fromage.qraven.hardcoded.ModuleInfo;
 import io.github.fromage.qraven.hardcoded.PomParser;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,6 +28,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * rebuilt when the files it packages change.
  */
 class ClassifierJarBuildTest {
+
+    @AfterAll
+    static void removeInstalledArtifacts() throws IOException {
+        TestRepo.removeInstalled("classifier");
+    }
 
     static final Path FIXTURE = Path.of(System.getProperty("user.dir"))
             .getParent().resolve("test-projects/classifier-jar");

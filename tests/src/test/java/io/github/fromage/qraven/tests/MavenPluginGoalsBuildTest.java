@@ -5,6 +5,7 @@ import io.github.fromage.qraven.hardcoded.DependencyResolver;
 import io.github.fromage.qraven.hardcoded.ModuleInfo;
 import io.github.fromage.qraven.hardcoded.PomParser;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -25,6 +26,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * maven-resources-plugin:copy-resources and maven-jar-plugin:test-jar.
  */
 class MavenPluginGoalsBuildTest {
+
+    @AfterAll
+    static void removeInstalledArtifacts() throws Exception {
+        TestRepo.removeInstalled("plugin-goals");
+    }
 
     @Test
     void servicesCopiedResourcesAndTestsJar(@TempDir Path tmp) throws Exception {
