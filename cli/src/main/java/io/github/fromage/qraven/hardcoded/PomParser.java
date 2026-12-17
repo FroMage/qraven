@@ -120,7 +120,8 @@ public class PomParser {
         long scanStart = System.currentTimeMillis();
         List<PomEntry> pomEntries = new ArrayList<>();
         Map<String, Path> reactorPoms = new LinkedHashMap<>();
-        quickDiscoverPoms(projectRoot.resolve("pom.xml"), projectRoot, pomEntries, reactorPoms);
+        quickDiscoverPoms(projectRoot.resolve("pom.xml"), projectRoot, pomEntries, reactorPoms,
+                new HashSet<>(), new HashSet<>());
 
         // Phase 2: Build effective models in parallel
         timings.lap("discover poms");
@@ -412,7 +413,8 @@ public class PomParser {
         long scanStart = System.currentTimeMillis();
         List<PomEntry> pomEntries = new ArrayList<>();
         Map<String, Path> reactorPoms = new LinkedHashMap<>();
-        quickDiscoverPoms(projectRoot.resolve("pom.xml"), projectRoot, pomEntries, reactorPoms);
+        quickDiscoverPoms(projectRoot.resolve("pom.xml"), projectRoot, pomEntries, reactorPoms,
+                new HashSet<>(), new HashSet<>());
         timings.lap("discover poms");
 
         List<ModuleInfo> stored;
@@ -613,8 +615,30 @@ public class PomParser {
         throw new DependencyResolver.UnresolvedDependenciesException(report);
     }
 
+    /** A module list that leads back to one of its own aggregators: Maven refuses it too. */
+    public static final class ModuleCycleException extends RuntimeException {
+        public ModuleCycleException(String message) {
+            super(message);
+        }
+    }
+
     private void quickDiscoverPoms(Path pomFile, Path baseDir, List<PomEntry> result,
-                                    Map<String, Path> reactorPoms) {
+                                    Map<String, Path> reactorPoms, Set<Path> visited, Set<Path> active) {
+        Path key = pomFile.toAbsolutePath().normalize();
+        try {
+            key = pomFile.toRealPath();
+        } catch (IOException e) {
+            // keep the normalized path
+        }
+        if (!visited.add(key)) {
+            if (active.contains(key)) {
+                throw new ModuleCycleException("Child module " + pomFile
+                        + " forms an aggregation cycle: it is its own aggregator (like Maven, qraven refuses this)");
+            }
+            warnings.add("Module POM listed more than once, ignoring the repeat: " + pomFile);
+            return;
+        }
+        active.add(key);
         result.add(new PomEntry(pomFile, baseDir));
         RawGAV gav = quickParseGAV(pomFile);
         if (gav != null && gav.groupId != null && gav.artifactId != null) {
@@ -629,11 +653,12 @@ public class PomParser {
             Path moduleDir = baseDir.resolve(moduleName);
             Path modulePom = moduleDir.resolve("pom.xml");
             if (Files.exists(modulePom)) {
-                quickDiscoverPoms(modulePom, moduleDir, result, reactorPoms);
+                quickDiscoverPoms(modulePom, moduleDir, result, reactorPoms, visited, active);
             } else {
                 warnings.add("Module POM not found: " + modulePom);
             }
         }
+        active.remove(key);
     }
 
     private XMLInputFactory discoveryXmlFactory;

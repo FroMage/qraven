@@ -39,6 +39,10 @@ public class QravenCli {
                     + (explicitOutputDir == null ? "target/qraven" : explicitOutputDir) + "/generate.log.");
             printReportBugHint();
             System.exit(1);
+        } catch (PomParser.ModuleCycleException e) {
+            Status.eraseProgress();
+            System.err.println("ERROR: " + e.getMessage());
+            System.exit(1);
         } catch (Exception e) {
             e.printStackTrace();
             printReportBugHint();
