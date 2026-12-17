@@ -80,7 +80,6 @@ public class ExtensionDescriptorHelper {
 
             generator.generate();
         } catch (Exception e) {
-            e.printStackTrace();
             throw new RuntimeException("Failed to generate extension descriptor for "
                     + groupId + ":" + artifactId + ": " + e.getMessage(), e);
         }
@@ -112,6 +111,7 @@ public class ExtensionDescriptorHelper {
             Set<String> extensionGAs, Map<String, String> extensionProps,
             Map<String, String> allReactorExtDeployments) {
 
+        final Set<String> reactorModuleGASet = new java.util.HashSet<>(reactorModuleGAs);
         Map<String, String> reactorArtifactToGroup = new java.util.HashMap<>();
         for (String ga : reactorModuleGAs) {
             int colon = ga.indexOf(':');
@@ -193,7 +193,7 @@ public class ExtensionDescriptorHelper {
 
             @Override
             public boolean isInWorkspace(String g, String a) {
-                return reactorModuleGAs.contains(g + ":" + a);
+                return reactorModuleGASet.contains(g + ":" + a);
             }
 
             @Override
