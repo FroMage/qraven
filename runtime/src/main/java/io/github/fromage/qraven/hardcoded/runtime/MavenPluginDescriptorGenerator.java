@@ -16,8 +16,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.jboss.jandex.AnnotationInstance;
 import org.jboss.jandex.AnnotationValue;
@@ -38,9 +36,6 @@ public class MavenPluginDescriptorGenerator {
     /** What maven-plugin-plugin writes for a @Deprecated element without a javadoc @deprecated tag. */
     private static final String NO_REASON = "No reason given";
     private static final DotName EXECUTE = DotName.createSimple("org.apache.maven.plugins.annotations.Execute");
-
-    private static final Pattern M2_PATH_PATTERN = Pattern.compile(
-            ".*/([^/]+)/([^/]+)/([^/]+)/[^/]+\\.jar$");
 
     public static void generate(Path classesDir, String groupId, String artifactId, String version,
             String projectName, String projectDescription,
@@ -343,52 +338,47 @@ public class MavenPluginDescriptorGenerator {
     }
 
     private static void generateDependencies(StringBuilder xml, List<String> classpath) {
-        if (classpath == null || classpath.isEmpty()) return;
-
-        List<GAV> deps = new ArrayList<>();
-        for (String path : classpath) {
-            GAV gav = parseGAVFromPath(path);
-            if (gav != null) {
-                deps.add(gav);
-            }
-        }
-
-        if (deps.isEmpty()) return;
-
         xml.append("  <dependencies>\n");
-        for (GAV gav : deps) {
-            xml.append("    <dependency>\n");
-            appendElement(xml, 6, "groupId", gav.groupId);
-            appendElement(xml, 6, "artifactId", gav.artifactId);
-            appendElement(xml, 6, "type", "jar");
-            appendElement(xml, 6, "version", gav.version);
-            xml.append("    </dependency>\n");
+        if (classpath != null) {
+            for (String path : classpath) {
+                GAV gav = parseGAVFromPath(path);
+                if (gav != null) {
+                    xml.append("    <dependency>\n");
+                    appendElement(xml, 6, "groupId", gav.groupId);
+                    appendElement(xml, 6, "artifactId", gav.artifactId);
+                    appendElement(xml, 6, "type", "jar");
+                    appendElement(xml, 6, "version", gav.version);
+                    xml.append("    </dependency>\n");
+                }
+            }
         }
         xml.append("  </dependencies>\n");
     }
 
+    /**
+     * The coordinates of a jar of the local repository
+     * ({@code .../repository/org/acme/lib/1.0/lib-1.0.jar} is org.acme:lib:1.0); null for any other path.
+     */
     static GAV parseGAVFromPath(String path) {
         String normalized = path.replace('\\', '/');
-        Matcher m = M2_PATH_PATTERN.matcher(normalized);
-        if (!m.matches()) return null;
-        String artifactId = m.group(1);
-        String version = m.group(2);
-        int artifactIdx = normalized.lastIndexOf("/" + artifactId + "/" + version + "/");
-        if (artifactIdx < 0) return null;
-        String prefix = normalized.substring(0, artifactIdx);
+        // relative to the local repository (-Dmaven.repo.local), else to the last /repository/
         String localRepo = LocalRepository.prefix().replace('\\', '/');
-        int repoIdx = prefix.lastIndexOf("/repository/");
-        String groupPath;
-        if ((prefix + "/").startsWith(localRepo)) {
-            groupPath = (prefix + "/").substring(localRepo.length());
-            if (groupPath.endsWith("/")) groupPath = groupPath.substring(0, groupPath.length() - 1);
-        } else if (repoIdx >= 0) {
-            groupPath = prefix.substring(repoIdx + "/repository/".length());
+        String relative;
+        if (normalized.startsWith(localRepo)) {
+            relative = normalized.substring(localRepo.length());
         } else {
-            groupPath = prefix;
+            int repo = normalized.lastIndexOf("/repository/");
+            if (repo < 0) return null;
+            relative = normalized.substring(repo + "/repository/".length());
         }
-        String groupId = groupPath.replace('/', '.');
-        return new GAV(groupId, artifactId, version);
+        String[] parts = relative.split("/");
+        int n = parts.length;
+        // group/.../artifactId/version/artifactId-version[-classifier].jar
+        if (n < 4 || !parts[n - 1].endsWith(".jar")) return null;
+        String artifactId = parts[n - 3];
+        String version = parts[n - 2];
+        if (!parts[n - 1].startsWith(artifactId + "-" + version)) return null;
+        return new GAV(String.join(".", java.util.Arrays.copyOfRange(parts, 0, n - 3)), artifactId, version);
     }
 
     private static String deriveGoalPrefix(String artifactId) {

@@ -115,7 +115,9 @@ class MavenPluginDescriptorTest {
         compile(res.resolve("stubs"), stubsOut);
         Path baseOut = tmp.resolve("base-out");
         compile(res.resolve("base"), baseOut, stubsOut.toString());
-        Path baseJar = tmp.resolve("fx-base.jar");
+        // in the layout of a local repository, as the jars of the classpath are
+        Path baseJar = tmp.resolve("repository/acme/fx-base/1.0/fx-base-1.0.jar");
+        Files.createDirectories(baseJar.getParent());
         try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(baseJar))) {
             jar.putNextEntry(new JarEntry("base/OutsideBase.class"));
             Files.copy(baseOut.resolve("base/OutsideBase.class"), (OutputStream) jar);
@@ -175,15 +177,14 @@ class MavenPluginDescriptorTest {
     }
 
     /**
-     * Known differences with maven-plugin-plugin are dropped: required*Version, the dependency list
-     * (derived from the m2 paths of the classpath, which cannot tell the provided ones) and the descriptions
+     * Known differences with maven-plugin-plugin are dropped: required*Version and the descriptions
      * (they come from the javadoc, which is not read; the fixture has none).
      */
     private static Set<String> flatten(Path file) throws Exception {
         Set<String> out = new TreeSet<>();
         Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
         flatten(doc.getDocumentElement(), "", out);
-        out.removeIf(s -> s.startsWith("/plugin/dependencies") || s.startsWith("/plugin/required"));
+        out.removeIf(s -> s.startsWith("/plugin/required"));
         return out;
     }
 
