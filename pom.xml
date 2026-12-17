@@ -43,6 +43,17 @@
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <!-- Dependency versions shared across (or pinned for) the modules -->
+        <maven.version>3.9.6</maven.version>
+        <resolver.version>1.9.18</resolver.version>
+        <slf4j.version>1.7.36</slf4j.version>
+        <quarkus.version>3.39.4</quarkus.version>
+        <jandex.version>3.5.3</jandex.version>
+        <jackson3.version>3.1.4</jackson3.version>
+        <kotlin.version>2.4.20</kotlin.version>
+        <junit.version>5.10.2</junit.version>
+        <assertj.version>3.25.3</assertj.version>
     </properties>
 
     <build>

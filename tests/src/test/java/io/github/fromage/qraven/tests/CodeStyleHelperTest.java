@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CodeStyleHelperTest {
@@ -266,5 +267,20 @@ class CodeStyleHelperTest {
         CodeStyleHelper jdt = new CodeStyleHelper(root, null, null);
         writeJavaFile(src, UNFORMATTED_JAVA);
         assertThat(jdt.formatJavaFiles(src)).isZero();
+    }
+
+    @Test
+    void formatJava_unwalkableSourceDirFailsLoudly(@TempDir Path root, @TempDir Path src) throws IOException {
+        CodeStyleHelper jdt = new CodeStyleHelper(root, null, null);
+        Path locked = Files.createDirectory(src.resolve("locked"));
+        writeJavaFile(locked, UNFORMATTED_JAVA);
+        assumeTrue(locked.toFile().setReadable(false) && !Files.isReadable(locked), "cannot make dir unreadable (root?)");
+        try {
+            assertThatThrownBy(() -> jdt.formatJavaFiles(locked))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Cannot list source directory");
+        } finally {
+            locked.toFile().setReadable(true);
+        }
     }
 }

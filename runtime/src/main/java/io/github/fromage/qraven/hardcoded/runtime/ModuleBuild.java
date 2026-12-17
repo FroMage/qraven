@@ -609,8 +609,7 @@ public abstract class ModuleBuild {
                         || generatedAntlrDir != null || hasGenSources || !addedSourceRoots.isEmpty()) {
                     List<String> apPaths = resolvedAnnotationProcessorPaths();
                     String compilePhase = apPaths.isEmpty() ? "compile" : "compile+apt";
-                    int sourceCount = countSources();
-                    if (progress != null) progress.phaseChanged(threadIdx, artifactId(), compilePhase, sourceCount);
+                    if (progress != null) progress.phaseChanged(threadIdx, artifactId(), compilePhase, countSources());
                     t = System.currentTimeMillis();
                     List<Path> extraDirs = new ArrayList<>();
                     if (generatedProtoDir != null) {
@@ -1540,14 +1539,14 @@ public abstract class ModuleBuild {
         return null;
     }
 
-    private static long newestMtime(Path dir) {
+    public static long newestMtime(Path dir) {
         if (!Files.isDirectory(dir)) return 0;
         try (var stream = Files.walk(dir)) {
             return stream.map(p -> {
                 try {
                     return Files.readAttributes(p, BasicFileAttributes.class).lastModifiedTime().toMillis();
                 } catch (IOException e) {
-                    return 0L;
+                    return Long.MAX_VALUE; // unreadable: treat as changed (fail safe)
                 }
             }).max(Long::compare).orElse(0L);
         } catch (IOException e) {

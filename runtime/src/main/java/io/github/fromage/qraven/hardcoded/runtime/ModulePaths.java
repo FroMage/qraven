@@ -53,8 +53,12 @@ public final class ModulePaths {
 
         Map<String, ModuleDescriptor> byName = new HashMap<>();
         Map<String, String> pathOfName = new LinkedHashMap<>();
-        for (String element : classpath) {
+        // each element is opened once, the descriptors are reused by the second pass
+        ModuleDescriptor[] descriptors = new ModuleDescriptor[classpath.size()];
+        for (int i = 0; i < descriptors.length; i++) {
+            String element = classpath.get(i);
             ModuleDescriptor descriptor = describe(Path.of(element));
+            descriptors[i] = descriptor;
             if (descriptor != null && descriptor.name() != null && !byName.containsKey(descriptor.name())) {
                 byName.put(descriptor.name(), descriptor);
                 pathOfName.put(descriptor.name(), element);
@@ -78,8 +82,9 @@ public final class ModulePaths {
         List<String> modulePath = new ArrayList<>();
         List<String> remaining = new ArrayList<>();
         Set<String> collected = new HashSet<>();
-        for (String element : classpath) {
-            ModuleDescriptor descriptor = describe(Path.of(element));
+        for (int i = 0; i < descriptors.length; i++) {
+            String element = classpath.get(i);
+            ModuleDescriptor descriptor = descriptors[i];
             // a module of the same name as the one being compiled (an earlier output) can't be on the module path
             if (descriptor != null && required.contains(descriptor.name())
                     && !descriptor.name().equals(main.name()) && collected.add(descriptor.name())

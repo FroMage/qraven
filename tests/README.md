@@ -1,6 +1,6 @@
 # qraven Test Suite
 
-134 tests across 8 test classes, using 14 real Maven test projects.
+About 360 tests across 43 test classes, using 29 real Maven test projects.
 
 ## Running Tests
 
@@ -10,9 +10,11 @@ mvn test -f tests/ -Dtest=PomParserTest     # Run one test class
 mvn test -f tests/ -Dtest="PomParserTest\$SimpleJar"  # Run one nested class
 ```
 
-Prerequisites: `mvn install -DskipTests -pl runtime,cli` (and parent POM `mvn install -N`).
+Prerequisites: `mvn install -DskipTests` from the repo root (installs the parent POM, `model`, `runtime` and `cli`).
 
 ## Test Classes
+
+The tables below list the original core classes and projects with their original test counts, which are no longer current; see `tests/src/test/java` and `test-projects/` for the full list.
 
 | Class | Tests | What it covers |
 |-------|-------|----------------|

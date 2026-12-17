@@ -26,13 +26,17 @@ public class QravenCli {
     private static final String RUNTIME_ARTIFACT_ID = "qraven-runtime";
     private static final String RUNTIME_VERSION = loadVersion();
 
+    /** Output directory when given with -o, so the error hint points at the real generate.log. */
+    private static volatile Path explicitOutputDir;
+
     public static void main(String[] args) throws Exception {
         try {
             run(args);
         } catch (DependencyResolver.UnresolvedDependenciesException e) {
             Status.eraseProgress();
             System.err.println("ERROR: " + e.getMessage());
-            System.err.println("Nothing was built. Details are in target/qraven/generate.log.");
+            System.err.println("Nothing was built. Details are in "
+                    + (explicitOutputDir == null ? "target/qraven" : explicitOutputDir) + "/generate.log.");
             printReportBugHint();
             System.exit(1);
         } catch (Exception e) {
@@ -42,9 +46,9 @@ public class QravenCli {
         }
     }
 
-    private static PomParser newParser(Path projectDir, DependencyResolver resolver, PhaseTimings timings,
-            int threads) {
-        PomParser parser = new PomParser(projectDir, resolver);
+    private static PomParser newParser(Path projectDir, Path outputDir, DependencyResolver resolver,
+            PhaseTimings timings, int threads) {
+        PomParser parser = new PomParser(projectDir, outputDir, resolver);
         parser.setPhaseTimings(timings);
         parser.setThreads(threads);
         parser.setProgressListener((phase, detail, current, total) -> {
@@ -235,7 +239,9 @@ public class QravenCli {
             }
         }
 
-        if (outputDir == null) {
+        if (outputDir != null) {
+            explicitOutputDir = outputDir;
+        } else {
             outputDir = projectDir.resolve("target/qraven");
         }
 
@@ -272,11 +278,11 @@ public class QravenCli {
         }
         System.out.println();
 
-        DependencyResolver resolver = new DependencyResolver();
         Path buildJar = outputDir.resolve("build.jar");
         Path bootstrapJar = outputDir.resolve("bootstrap.jar");
         boolean needsBootstrapRun = false;
         BuildFileGenerator deferredMainGen = null;
+        LateProblems lateProblems = null;
         Runnable pendingStateWrite = null;
 
         // Phase 1: Generation
@@ -287,10 +293,11 @@ public class QravenCli {
 
         if (shouldGenerate) {
             System.out.println("Regenerating: " + regenReason + " (" + regenCheckMs + "ms)");
+            DependencyResolver resolver = new DependencyResolver();
             long totalStart = System.currentTimeMillis();
 
             PhaseTimings timings = new PhaseTimings();
-            PomParser parser = newParser(projectDir, resolver, timings, threads);
+            PomParser parser = newParser(projectDir, outputDir, resolver, timings, threads);
             Path stateFile = outputDir.resolve(STATE_FILE);
             String generationKey = GenerationEnvironment.key();
 
@@ -330,7 +337,7 @@ public class QravenCli {
                     System.out.println("Incremental generation not possible (" + why
                             + "), regenerating everything");
                     resolver.clearUnresolved();
-                    parser = newParser(projectDir, resolver, timings, threads);
+                    parser = newParser(projectDir, outputDir, resolver, timings, threads);
                 }
             }
             // from here on the generated files change; they only go with the state again once this generation has
@@ -350,6 +357,7 @@ public class QravenCli {
                     System.err.println("WARNING: " + w);
                 }
             }
+            lateProblems = new LateProblems(parser, resolver, projectDir, warnings.size());
 
             timings.reset();
             writeState(outputDir, projectDir, generationKey, modules);
@@ -402,6 +410,7 @@ public class QravenCli {
                 System.out.println("Prepared the main build of " + mainModules.size() + " modules in " +
                         (System.currentTimeMillis() - stepStart) + "ms");
                 System.out.println("  (build.jar will be packaged after bootstrap runs)");
+                lateProblems.report();
                 // the generated files are only complete once build.jar is packaged, after the bootstrap build
                 pendingStateWrite = () -> markGenerationComplete(generatedIn);
             } else {
@@ -418,6 +427,7 @@ public class QravenCli {
                         Status.progress("Generating " + current + "/" + total + " (" + detail + ")"));
                 generator.generate(modules, "build");
                 Status.eraseProgress();
+                lateProblems.report();
 
                 System.out.println("Prepared the build of " + modules.size() + " modules in " +
                         (System.currentTimeMillis() - stepStart) + "ms");
@@ -440,7 +450,7 @@ public class QravenCli {
             timings.lap("other");
             System.out.println(timings.report());
             try {
-                Files.writeString(projectDir.resolve("target/qraven/generate.log"), "\n" + timings.report(),
+                Files.writeString(outputDir.resolve("generate.log"), "\n" + timings.report(),
                         java.nio.charset.StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             } catch (IOException e) {
                 // best effort
@@ -478,8 +488,14 @@ public class QravenCli {
                 if (deferredMainGen != null) {
                     long stepStart = System.currentTimeMillis();
                     Status.progress("Packaging build.jar...");
-                    deferredMainGen.compileAndPackage("build");
+                    try {
+                        deferredMainGen.compileAndPackage("build");
+                    } catch (DependencyResolver.UnresolvedDependenciesException e) {
+                        lateProblems.report(); // records the failure in generate.log, and throws it
+                        throw e;
+                    }
                     Status.eraseProgress();
+                    lateProblems.report();
                     System.out.println("Packaged build.jar in " + (System.currentTimeMillis() - stepStart) + "ms");
                     deferredMainGen = null;
                     if (pendingStateWrite != null) {
@@ -738,7 +754,27 @@ public class QravenCli {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.inheritIO();
         pb.directory(workDir.toFile());
-        return pb.start().waitFor();
+        Process child = pb.start();
+        // SIGTERM to this CLI alone must not orphan the child build JVM
+        Thread hook = destroyOnShutdown(child);
+        Runtime.getRuntime().addShutdownHook(hook);
+        try {
+            return child.waitFor();
+        } finally {
+            try {
+                Runtime.getRuntime().removeShutdownHook(hook);
+            } catch (IllegalStateException ignored) {
+                // already shutting down; the hook is harmless once the child has exited
+            }
+        }
+    }
+
+    /** Builds a shutdown hook that destroys the given process and its descendants. */
+    public static Thread destroyOnShutdown(Process process) {
+        return new Thread(() -> {
+            process.descendants().forEach(ProcessHandle::destroy);
+            process.destroy();
+        }, "qraven-destroy-child");
     }
 
     private static void printHelp() {

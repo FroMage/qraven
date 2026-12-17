@@ -17,10 +17,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -54,9 +56,18 @@ public class BugReporter {
 
     /** File names that must never end up in a report, whatever the mode. */
     private static final List<String> SENSITIVE_GLOBS = List.of(
-            ".env", ".env.*", "*.pem", "*.key", "*.jks", "*.p12", "*.pfx", "*.keystore",
-            "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*", "settings.xml", "settings-security.xml",
-            ".netrc", ".npmrc", ".pypirc", "credentials*", "*.gpg", "*.asc");
+            ".env*", "*.pem", "*.key", "*.jks", "*.p12", "*.pfx", "*.keystore", "*.p8", "*.ppk", "*.kdbx",
+            "*.jceks", "*.truststore", "*.tfvars", "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*",
+            "settings.xml", "settings-security.xml", ".netrc", ".npmrc", ".pypirc", ".pgpass", ".htpasswd",
+            ".git-credentials", "gradle.properties", "credentials*", "*.gpg", "*.asc");
+
+    /** Directories whose whole content is sensitive. */
+    private static final Set<String> SENSITIVE_DIRS = Set.of(".ssh", ".gnupg");
+
+    /** The globs, compiled once; matched against the lower-cased file name. */
+    private static final List<java.nio.file.PathMatcher> SENSITIVE_MATCHERS = SENSITIVE_GLOBS.stream()
+            .map(g -> java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + g.toLowerCase(Locale.ROOT)))
+            .toList();
 
     /** Where the issue gets created; replaceable so tests (and non-interactive callers) don't touch the network. */
     public interface Submitter {
@@ -241,7 +252,7 @@ public class BugReporter {
             }
         }
         Path previous = outputDir.resolve("logs");
-        if (Files.isDirectory(previous)) {
+        if (Files.isDirectory(previous, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             try (var files = Files.list(previous)) {
                 for (Path p : (Iterable<Path>) files.filter(f -> f.getFileName().toString().endsWith(".log"))::iterator) {
                     addFile(c, "Previous logs", "logs/previous/" + p.getFileName(), p);
@@ -253,7 +264,7 @@ public class BugReporter {
     /** What generation learned about each module, which the build reads; the closest thing to the build's input. */
     private void collectState(Contents c) throws IOException {
         Path state = outputDir.resolve("state.cbor");
-        if (Files.isRegularFile(state)) {
+        if (Files.isRegularFile(state, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             addFile(c, "Generation state (qraven --dump-module <artifactId> prints a module of it)",
                     "generated/state.cbor", state);
         }
@@ -266,6 +277,7 @@ public class BugReporter {
                 walk(dir, p -> {
                     String rel = dir.relativize(p).toString().replace('\\', '/');
                     addFile(c, "Generated build sources", "generated/" + name + "/" + rel, p);
+                    return true;
                 }, false);
             }
         }
@@ -277,6 +289,7 @@ public class BugReporter {
                 String rel = projectDir.relativize(p).toString().replace('\\', '/');
                 addFile(c, "Poms", "poms/" + rel, p);
             }
+            return true;
         }, true);
     }
 
@@ -284,18 +297,23 @@ public class BugReporter {
         StringBuilder sb = new StringBuilder();
         int[] count = { 0 };
         walk(projectDir, p -> {
-            if (count[0]++ < MAX_LISTING_ENTRIES && !isSensitive(p)) {
+            if (count[0]++ >= MAX_LISTING_ENTRIES) {
+                return false;
+            }
+            if (!isSensitive(projectDir.relativize(p))) {
                 sb.append(projectDir.relativize(p).toString().replace('\\', '/')).append('\n');
             }
+            return true;
         }, true);
         if (count[0] > MAX_LISTING_ENTRIES) {
-            sb.append("... truncated, ").append(count[0] - MAX_LISTING_ENTRIES).append(" more files\n");
+            sb.append("... truncated after ").append(MAX_LISTING_ENTRIES).append(" files\n");
         }
         return sb.toString();
     }
 
     private interface FileVisitor {
-        void file(Path p) throws IOException;
+        /** Returns false to stop the walk. */
+        boolean file(Path p) throws IOException;
     }
 
     private void walk(Path root, FileVisitor visitor, boolean skipBuildDirs) throws IOException {
@@ -310,15 +328,26 @@ public class BugReporter {
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                if (attrs.isRegularFile()) {
-                    visitor.file(file);
+                if (attrs.isRegularFile() && !visitor.file(file)) {
+                    return FileVisitResult.TERMINATE;
                 }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException exc) {
+                // an unreadable entry must not abort the whole report
                 return FileVisitResult.CONTINUE;
             }
         });
     }
 
     private void addFile(Contents c, String group, String zipPath, Path file) throws IOException {
+        if (Files.isSymbolicLink(file)) {
+            // a link could point anywhere (e.g. ~/.ssh/id_rsa), and only its own name is checked below
+            c.notes.add("Excluded (symbolic link): " + file.getFileName());
+            return;
+        }
         if (isSensitive(file)) {
             c.notes.add("Excluded (looks sensitive): " + file.getFileName());
             return;
@@ -332,10 +361,17 @@ public class BugReporter {
     }
 
     static boolean isSensitive(Path file) {
-        String name = file.getFileName().toString();
-        for (String glob : SENSITIVE_GLOBS) {
-            if (java.nio.file.FileSystems.getDefault().getPathMatcher("glob:" + glob)
-                    .matches(Path.of(name))) {
+        for (Path part : file) {
+            if (SENSITIVE_DIRS.contains(part.toString().toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        if (file.getFileName() == null) {
+            return false;
+        }
+        Path name = Path.of(file.getFileName().toString().toLowerCase(Locale.ROOT));
+        for (java.nio.file.PathMatcher m : SENSITIVE_MATCHERS) {
+            if (m.matches(name)) {
                 return true;
             }
         }
@@ -365,17 +401,26 @@ public class BugReporter {
             return null;
         }
         String remoteName = upstream.substring(0, upstream.indexOf('/'));
-        Optional<String> url = git(root, "remote", "get-url", remoteName);
+        Optional<String> url = git(root, "remote", "get-url", remoteName).map(BugReporter::stripCredentials);
         Optional<String> base = git(root, "merge-base", "HEAD", upstream);
         if (url.isEmpty() || base.isEmpty()) {
             return null;
         }
-        List<String> changed = lines(git(root, "diff", "--name-only", base.get(), "--", ".")
+        // NUL-separated: otherwise git quotes non-ASCII names ("\303\251.txt") and they can't be opened
+        List<String> changed = nulSeparated(git(root, "diff", "--name-only", "-z", base.get(), "--", ".")
                 .orElse(""));
-        List<String> untracked = lines(git(root, "ls-files", "--others", "--exclude-standard").orElse(""));
+        List<String> untracked = nulSeparated(git(root, "ls-files", "-z", "--others", "--exclude-standard")
+                .orElse(""));
         changed.removeIf(f -> isSensitive(Path.of(f)));
         untracked.removeIf(f -> isSensitive(Path.of(f)));
         return new GitInfo(root, remoteName, url.get(), upstream, base.get(), changed, untracked, null);
+    }
+
+    private static final Pattern URL_USERINFO = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@");
+
+    /** Drops the {@code user:token@} part of a remote URL, which must never reach a public issue. */
+    static String stripCredentials(String url) {
+        return URL_USERINFO.matcher(url.strip()).replaceFirst("$1");
     }
 
     private static boolean hasPatch(GitInfo g) {
@@ -386,7 +431,10 @@ public class BugReporter {
         GitInfo g = c.git;
         List<String> args = new ArrayList<>(List.of("diff", "--no-color", g.baseCommit(), "--", "."));
         for (String glob : SENSITIVE_GLOBS) {
-            args.add(":(exclude,glob)**/" + glob);
+            args.add(":(exclude,icase,glob)**/" + glob);
+        }
+        for (String dir : SENSITIVE_DIRS) {
+            args.add(":(exclude,icase,glob)**/" + dir + "/**");
         }
         String patch = git(g.root(), args.toArray(String[]::new)).orElse("");
         if (!patch.isEmpty()) {
@@ -398,7 +446,11 @@ public class BugReporter {
             }
         }
         for (String f : g.untrackedFiles()) {
-            addFile(c, "Your changes (untracked files)", "changes/untracked/" + f, g.root().resolve(f));
+            try {
+                addFile(c, "Your changes (untracked files)", "changes/untracked/" + f, g.root().resolve(f));
+            } catch (IOException | java.nio.file.InvalidPathException e) {
+                c.notes.add("Excluded (unreadable): " + f);
+            }
         }
     }
 
@@ -417,20 +469,46 @@ public class BugReporter {
         return exec(dir, cmd).filter(s -> !s.isEmpty());
     }
 
+    /** Exit code and (capped) standard output of a finished command. */
+    record ExecResult(int exitCode, String output) {
+    }
+
     static Optional<String> exec(Path dir, List<String> cmd) {
+        return run(dir, cmd).filter(r -> r.exitCode() == 0).map(r -> r.output().stripTrailing());
+    }
+
+    /** Runs a command with a 30 second timeout; empty if it could not be run or timed out. */
+    static Optional<ExecResult> run(Path dir, List<String> cmd) {
         try {
             Process p = new ProcessBuilder(cmd).directory(dir.toFile())
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
             p.getOutputStream().close();
-            byte[] bytes = p.getInputStream().readAllBytes();
+            // read on another thread so that the timeout applies to a command that hangs
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            Thread reader = new Thread(() -> {
+                try (InputStream is = p.getInputStream()) {
+                    byte[] chunk = new byte[8192];
+                    int n;
+                    while ((n = is.read(chunk)) >= 0) {
+                        synchronized (buf) {
+                            // keep one byte more than the limit, so that callers see it was exceeded
+                            buf.write(chunk, 0, (int) Math.min(n, MAX_FILE_SIZE + 1 - buf.size()));
+                        }
+                    }
+                } catch (IOException e) {
+                    // the process was killed, or died
+                }
+            }, "qraven-report-exec");
+            reader.setDaemon(true);
+            reader.start();
             if (!p.waitFor(30, TimeUnit.SECONDS)) {
                 p.destroyForcibly();
                 return Optional.empty();
             }
-            if (p.exitValue() != 0) {
-                return Optional.empty();
+            reader.join(5000);
+            synchronized (buf) {
+                return Optional.of(new ExecResult(p.exitValue(), buf.toString(StandardCharsets.UTF_8)));
             }
-            return Optional.of(new String(bytes, StandardCharsets.UTF_8).stripTrailing());
         } catch (IOException e) {
             return Optional.empty();
         } catch (InterruptedException e) {
@@ -439,11 +517,11 @@ public class BugReporter {
         }
     }
 
-    private static List<String> lines(String s) {
+    private static List<String> nulSeparated(String s) {
         List<String> l = new ArrayList<>();
-        for (String line : s.split("\n")) {
-            if (!line.isBlank()) {
-                l.add(line);
+        for (String name : s.split("\0")) {
+            if (!name.isBlank()) {
+                l.add(name);
             }
         }
         return l;
@@ -541,7 +619,7 @@ public class BugReporter {
     /** The build failure summary if there is one, otherwise the last lines of build.log. */
     private String failureTail() {
         Path log = outputDir.resolve("build.log");
-        if (!Files.isRegularFile(log)) {
+        if (!Files.isRegularFile(log, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             return null;
         }
         try {
@@ -599,14 +677,17 @@ public class BugReporter {
     /** Uses {@code gh} if it is installed and logged in, otherwise opens a pre-filled issue form in the browser. */
     public static Submitter defaultSubmitter(PrintStream out) {
         return (title, body, zip) -> {
-            if (exec(Path.of("."), List.of("gh", "auth", "status")).isPresent()) {
+            // the exit code tells whether gh is logged in; some versions print the status on stderr only
+            if (run(Path.of("."), List.of("gh", "auth", "status")).filter(r -> r.exitCode() == 0).isPresent()) {
                 Path bodyFile = Files.createTempFile("qraven-issue", ".md");
                 try {
                     Files.writeString(bodyFile, body, StandardCharsets.UTF_8);
-                    Optional<String> url = exec(Path.of("."), List.of("gh", "issue", "create", "-R", REPO,
+                    Optional<ExecResult> created = run(Path.of("."), List.of("gh", "issue", "create", "-R", REPO,
                             "--title", title, "--body-file", bodyFile.toString()));
-                    if (url.isPresent()) {
-                        return "Created issue: " + url.get();
+                    if (created.isPresent() && created.get().exitCode() == 0) {
+                        // success without a URL must not fall through to the browser: that would create a duplicate
+                        String url = created.get().output().strip();
+                        return url.isEmpty() ? "Created the issue (gh printed no URL)." : "Created issue: " + url;
                     }
                     out.println("gh failed to create the issue, opening the browser instead.");
                 } finally {
@@ -624,12 +705,24 @@ public class BugReporter {
         String marker = "\n\n_(truncated, see the attached zip)_";
         String b = body;
         if (encode(b).length() > MAX_URL_BODY_CHARS) {
-            while (encode(b + marker).length() > MAX_URL_BODY_CHARS && b.length() > 100) {
+            while (encode(closeFence(b) + marker).length() > MAX_URL_BODY_CHARS && b.length() > 100) {
                 b = b.substring(0, (int) (b.length() * 0.9));
             }
-            b = b + marker;
+            b = closeFence(b) + marker;
         }
         return ISSUES_URL + "?title=" + encode(title) + "&body=" + encode(b);
+    }
+
+    /** Cleans up a body cut at an arbitrary char: no lone high surrogate, no unclosed code fence. */
+    private static String closeFence(String b) {
+        if (!b.isEmpty() && Character.isHighSurrogate(b.charAt(b.length() - 1))) {
+            b = b.substring(0, b.length() - 1);
+        }
+        int fences = 0;
+        for (int i = b.indexOf("```"); i >= 0; i = b.indexOf("```", i + 3)) {
+            fences++;
+        }
+        return fences % 2 == 0 ? b : b + "\n```";
     }
 
     private static String encode(String s) {
@@ -642,11 +735,14 @@ public class BugReporter {
                 : os.contains("win") ? List.of("cmd", "/c", "start", "", url.replace("&", "^&"))
                         : List.of("xdg-open", url);
         try {
-            // don't wait: some launchers stay alive as long as the browser does
-            new ProcessBuilder(cmd).redirectErrorStream(true)
+            Process p = new ProcessBuilder(cmd).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            return true;
+            // some launchers stay alive as long as the browser does: only a quick failure is an error
+            return !p.waitFor(3, TimeUnit.SECONDS) || p.exitValue() == 0;
         } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return false;
         }
     }

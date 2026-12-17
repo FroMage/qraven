@@ -26,9 +26,11 @@ cd qraven
 mvn install
 ```
 
-This produces two modules:
+This produces four modules:
+- **`qraven-model`** -- Data model shared by the CLI and the runtime (the generation state)
 - **`qraven-cli`** -- CLI tool (no Quarkus dependencies, installable via JBang)
 - **`qraven-runtime`** -- Build execution classes (depends on Quarkus bootstrap, Jandex, Kotlin compiler)
+- **`tests`** -- The test suite (see "Running the tests"; not installed or published)
 
 ### Running the tests
 
@@ -48,7 +50,7 @@ end-to-end tests would run against the previously installed runtime.
 After the Maven build:
 
 ```bash
-jbang app install --name qraven --force io.github.fromage.qraven:qraven-cli:1.5-SNAPSHOT
+jbang app install --name qraven --force io.github.fromage.qraven:qraven-cli:1.12-SNAPSHOT
 ```
 
 JBang resolves all dependencies from the POM automatically.
@@ -143,14 +145,16 @@ written to `target/qraven/` and you are asked to drag it into the issue yourself
 
 ### Auto-generation
 
-Qraven automatically detects when regeneration is needed by comparing `pom.xml` timestamps against `build.jar`. Generation is triggered when:
-- `build.jar` doesn't exist, or
-- Any `pom.xml` in the project is newer than `build.jar`, or
+Qraven automatically detects when regeneration is needed by comparing the `pom.xml` timestamps against `build.jar`. Generation is triggered when:
+- `build.jar` doesn't exist, or the previous generation did not complete, or
+- Any `pom.xml` that the previous generation recorded (`target/qraven/pom-paths.txt`) is newer than `build.jar` or has been removed (without that file, the project tree is searched for poms instead), or
+- The qraven CLI is newer than `build.jar`, or
+- The JVM environment differs from the one of the previous generation: the JDK, the OS, or any `-D` property that is not part of the JDK (including those given as `qraven -D...`), or
 - `--force-generate` is passed
 
 Generation is skipped when:
 - `--no-generate` is passed, or
-- All `pom.xml` files are older than `build.jar`
+- None of the above applies
 
 ### Incremental generation
 
@@ -504,7 +508,7 @@ Both build the same ~1438 reactor modules. `-Prelocations` currently adds an emp
 | generate-sources | `antlr4-maven-plugin` | `runtime.compileAntlr()` | **Equivalent** |
 | generate-sources | `build-helper-maven-plugin:add-source` | Configured directories added to the compiler | **Equivalent** |
 | generate-sources | `exec-maven-plugin:java` | In-process execution of the main class (`SourceGeneratorRunner`) | **Equivalent** — generate-sources only |
-| generate-sources | `module-services-plugin:generate` | — | **Missing** — affects ~9 modules with `module-info.java` |
+| generate-sources | `module-services-plugin:generate` | `ModuleServices` | **Equivalent** |
 | process-classes | `jandex-maven-plugin:jandex` | `runtime.generateJandexIndex()` | **Equivalent** |
 | process-classes | `sisu-maven-plugin` | `generateSisuIndex()` | **Simplified** — see below |
 | process-classes | `maven-plugin-plugin:descriptor` | `MavenPluginDescriptorGenerator` | **Simplified** — see below |
@@ -531,7 +535,7 @@ Maven's `maven-plugin-plugin` uses QDox to extract javadoc for `@Parameter` desc
 Maven installs the effective POM plus `.md5`/`.sha1` checksums and updates `maven-metadata-local.xml`. Qraven copies the raw source POM with no checksums. Raw POMs require the parent POM chain to be present in the local repo for `<dependencyManagement>` version resolution (handled by bootstrap's parent POM detection).
 
 **Resources:**
-No `<include>`/`<exclude>` filter support. No `@property@` delimiter support (only `${property}`). Filter properties are limited to what's explicitly extracted from the POM.
+`<includes>`/`<excludes>` and both `${property}` and `@property@` delimiters are supported (see "Resource handling" above). Filter properties are limited to the pom's `project.*` values and properties, plus `maven.build.timestamp`.
 
 **Test compilation:**
 Maven with `-DskipTests` still compiles test sources (only `-Dmaven.test.skip` skips test compilation). Qraven also compiles test sources by default. Test dependencies are resolved via Aether the same way as compile dependencies, with reactor modules resolved locally via a workspace reader. The main difference is that Maven resolves test-scoped reactor dependencies transitively through the reactor, while qraven resolves them via Aether against the local repository — the artifacts must already be installed in `~/.m2/repository` (which they are, since qraven installs each module after building it).
@@ -541,7 +545,6 @@ Maven with `-DskipTests` still compiles test sources (only `-Dmaven.test.skip` s
 | Feature | Modules affected | Impact |
 |---------|-----------------|--------|
 | `bridger:transform` | 2–3 (arc/runtime, core/processor) | Bytecode transforms for `$IMPL` binary compat not applied |
-| `module-services-plugin` | ~9 with `module-info.java` | `META-INF/services/` files not generated from module-info |
 | ~~`maven-shade-plugin`~~ | ~~2 (grpc/protoc, bootstrap/gradle-resolver)~~ | **Fixed** — shaded JARs now produced and installed |
 | Source JARs | All | `-sources.jar` not produced (blocks releases, not needed for dev) |
 | `forbiddenapis` | All | Banned API usage checks not run |
@@ -561,7 +564,7 @@ name: qraven
 description: Qraven build tool
 run_as_user:
   - curl -Ls https://sh.jbang.dev | bash -s - app setup
-  - ~/.jbang/bin/jbang app install --name qraven io.github.fromage.qraven:qraven-cli:1.8
+  - ~/.jbang/bin/jbang app install --name qraven io.github.fromage.qraven:qraven-cli:1.11
 env:
   - name: PATH
     value: "$HOME/.jbang/bin"
@@ -573,7 +576,7 @@ env:
 
 To use a snapshot built on the host, start from the released definition above
 and change the version in the `jbang app install` line to the snapshot version
-(e.g. `qraven-cli:1.8-SNAPSHOT`).
+(e.g. `qraven-cli:1.12-SNAPSHOT`).
 
 The snapshot artifacts are not published anywhere, so your host-specific
 template (e.g. `tpl-mydev`) must copy them from the host's `~/.m2` into the
