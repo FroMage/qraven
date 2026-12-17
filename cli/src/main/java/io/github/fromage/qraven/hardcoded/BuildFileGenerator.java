@@ -347,6 +347,16 @@ public class BuildFileGenerator {
         return String.join(",\n                ", chunks);
     }
 
+    /**
+     * Annotation processor, plugin and tool paths resolved while generating are recorded when they fail; packaging
+     * build.jar with a truncated Class-Path would only fail later and obscurely.
+     */
+    private void failOnUnresolvedDependencies() {
+        if (resolver.hasUnresolved()) {
+            throw new DependencyResolver.UnresolvedDependenciesException(resolver.unresolvedReport());
+        }
+    }
+
     public void compileAndPackage() throws IOException {
         compileAndPackage("build");
     }
@@ -364,6 +374,7 @@ public class BuildFileGenerator {
                     RUNTIME_ARTIFACT_ID + ":" + RUNTIME_VERSION + " from ~/.m2. " +
                     "Build the runtime module first: mvn install -f runtime/");
         }
+        failOnUnresolvedDependencies();
 
         boolean unchanged = reused && !mainChanged && Files.exists(buildJar);
         if (unchanged) {
