@@ -716,9 +716,16 @@ public class BuildFileGenerator {
                 .collect(Collectors.joining(" "));
         manifest.getMainAttributes().put(Attributes.Name.CLASS_PATH, classPathValue);
 
-        try (OutputStream fos = Files.newOutputStream(buildJar);
-             JarOutputStream jos = new JarOutputStream(fos, manifest)) {
-            addDirectoryToJar(classesDir, classesDir, jos);
+        // written aside and moved into place: a truncated build.jar must never carry a fresh modification time
+        Path temp = AtomicFiles.tempFor(buildJar);
+        try {
+            try (OutputStream fos = Files.newOutputStream(temp);
+                 JarOutputStream jos = new JarOutputStream(fos, manifest)) {
+                addDirectoryToJar(classesDir, classesDir, jos);
+            }
+            AtomicFiles.moveInto(temp, buildJar);
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
 

@@ -85,13 +85,13 @@ public class QravenCli {
         return "unknown";
     }
 
-    /** The generation state is a cache; failing to write it must never fail the generation. */
-    private static void writeState(Path outputDir, Path projectDir, String generationKey, List<ModuleInfo> modules) {
-        try {
-            StateStore.write(outputDir.resolve(STATE_FILE), STATE_VERSION, projectDir, generationKey, modules);
-        } catch (Exception e) {
-            System.err.println("WARNING: could not write the generation state: " + e);
-        }
+    /**
+     * The build reads its modules from this state, so failing to write it fails the generation: carrying on would
+     * pair the new build.jar with whatever older state is on disk.
+     */
+    private static void writeState(Path outputDir, Path projectDir, String generationKey, List<ModuleInfo> modules)
+            throws IOException {
+        StateStore.write(outputDir.resolve(STATE_FILE), STATE_VERSION, projectDir, generationKey, modules);
     }
 
     private static final String COMPLETE_FILE = "generation.complete";
@@ -113,7 +113,14 @@ public class QravenCli {
      */
     private static void markGenerationComplete(Path outputDir) {
         try {
-            Files.writeString(outputDir.resolve(COMPLETE_FILE), stateDigest(outputDir.resolve(STATE_FILE)));
+            Path marker = outputDir.resolve(COMPLETE_FILE);
+            Path temp = AtomicFiles.tempFor(marker);
+            try {
+                Files.writeString(temp, stateDigest(outputDir.resolve(STATE_FILE)));
+                AtomicFiles.moveInto(temp, marker);
+            } finally {
+                Files.deleteIfExists(temp);
+            }
         } catch (IOException e) {
             System.err.println("WARNING: could not record that generation completed: " + e);
         }
@@ -634,6 +641,8 @@ public class QravenCli {
 
     private static String regenerationReason(Path projectDir, Path buildJar) {
         if (!Files.exists(buildJar)) return "build.jar not found";
+        // the marker is removed when a generation starts and written when it ends
+        if (!Files.exists(buildJar.resolveSibling(COMPLETE_FILE))) return "the previous generation did not complete";
         try {
             long buildJarTime = Files.getLastModifiedTime(buildJar).toMillis();
 

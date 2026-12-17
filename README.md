@@ -233,8 +233,8 @@ The first incremental build after upgrading qraven rebuilds everything once, sin
 
 Generation writes `target/qraven/state.cbor`: the parsed and resolved data of every module, as a
 [CBOR](https://www.rfc-editor.org/rfc/rfc8949) file (about 4 MB for Quarkus, with strings shared between modules).
-It is what the build reads its modules from, and what incremental generation starts from. It can always be rebuilt
-from the poms, so it is discarded when it is missing or corrupt, or was written by another qraven build or for
+It is what the build reads its modules from, and what incremental generation starts from. It can be rebuilt
+from the poms (which is what a generation does, and a failure to write it fails the generation), so it is discarded when it is missing or corrupt, or was written by another qraven build or for
 another project. Next to it, `generation.complete` records that the generated files go with that state: it is removed
 when a generation starts and written when it ends, so an interrupted generation is never mistaken for a complete one.
 `qraven --dump-module <artifactId>` prints a module's data as JSON.
