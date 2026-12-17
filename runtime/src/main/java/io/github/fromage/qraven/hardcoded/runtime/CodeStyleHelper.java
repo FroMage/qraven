@@ -57,6 +57,10 @@ public class CodeStyleHelper {
                         Files.writeString(file, formatted, StandardCharsets.UTF_8);
                         count++;
                     }
+                } else {
+                    // JDT returns null when it cannot parse the source (e.g. syntax newer than the
+                    // configured compliance) and for empty files: not fatal, but never silent.
+                    System.err.println("WARNING: Java formatter produced no edit, file left unformatted: " + file);
                 }
             } catch (Exception e) {
                 throw failure("Java formatting failed for " + file, e);
@@ -433,7 +437,8 @@ public class CodeStyleHelper {
                         .filter(p -> !p.getFileName().toString().equals("module-info.java"))
                         .forEach(files::add);
             } catch (IOException e) {
-                // skip
+                // A directory we cannot walk would leave its files silently unformatted.
+                throw failure("Cannot list source directory " + dir + " for formatting", e);
             }
         }
         return files;
