@@ -18,6 +18,7 @@ public class LocalRepoModelResolver implements ModelResolver {
 
     private final Path localRepoDir;
     private final DependencyResolver resolver;
+    /** Keyed by {@code g:a:v}, or by {@code g:a} (any version) when the reactor pom's version is not a literal. */
     private final Map<String, Path> reactorPoms;
     private final Consumer<Path> onResolved;
 
@@ -49,7 +50,11 @@ public class LocalRepoModelResolver implements ModelResolver {
     @Override
     public ModelSource resolveModel(String groupId, String artifactId, String version)
             throws UnresolvableModelException {
-        Path reactorPom = reactorPoms.get(groupId + ":" + artifactId);
+        String ga = groupId + ":" + artifactId;
+        Path reactorPom = reactorPoms.get(ga + ":" + version);
+        if (reactorPom == null) {
+            reactorPom = reactorPoms.get(ga);
+        }
         if (reactorPom != null && Files.exists(reactorPom)) {
             return source(reactorPom);
         }

@@ -577,7 +577,11 @@ public class PomParser {
         result.add(new PomEntry(pomFile, baseDir));
         RawGAV gav = quickParseGAV(pomFile);
         if (gav != null && gav.groupId != null && gav.artifactId != null) {
-            reactorPoms.put(gav.groupId + ":" + gav.artifactId, pomFile);
+            // Keyed by GAV so a request for another version does not resolve to the reactor source;
+            // a missing or unresolved (property) version is keyed by GA, which matches any version.
+            String ga = gav.groupId + ":" + gav.artifactId;
+            boolean literal = gav.version != null && gav.version.indexOf('$') < 0;
+            reactorPoms.put(literal ? ga + ":" + gav.version : ga, pomFile);
         }
         List<String> moduleNames = readModuleNames(pomFile);
         for (String moduleName : moduleNames) {
