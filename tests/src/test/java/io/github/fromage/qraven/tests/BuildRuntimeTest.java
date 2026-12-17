@@ -371,4 +371,48 @@ class BuildRuntimeTest {
             return null;
         }
     }
+
+    /** The fake closes stdout so the drain ends and the thread blocks in waitFor, where an interrupt is observed. */
+    @Test
+    void interruptedProtocIsDestroyedAndInterruptFlagRestored(@TempDir Path tmp) throws Exception {
+        Path pidFile = tmp.resolve("pid");
+        Path fake = tmp.resolve("fake-protoc");
+        Files.writeString(fake, "#!/bin/sh\necho $$ > '" + pidFile + "'\nexec 1>&- 2>&-\nexec sleep 300\n");
+        fake.toFile().setExecutable(true);
+        Path protoDir = Files.createDirectories(tmp.resolve("protos"));
+        Files.writeString(protoDir.resolve("a.proto"), "syntax = \"proto3\";\n");
+
+        BuildRuntime rt = new BuildRuntime(tmp);
+        rt.setProtocPath(fake.toString());
+        java.util.concurrent.atomic.AtomicReference<Throwable> thrown = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean flag = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread t = new Thread(() -> {
+            try {
+                rt.compileProtobuf(protoDir, tmp.resolve("out"), false, false, List.of(), null, null);
+            } catch (Throwable e) {
+                thrown.set(e);
+            }
+            flag.set(Thread.currentThread().isInterrupted());
+        });
+        t.start();
+        long deadline = System.nanoTime() + 20_000_000_000L;
+        while ((!Files.exists(pidFile) || Files.readString(pidFile).isBlank()) && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        long pid = Long.parseLong(Files.readString(pidFile).trim());
+        var handle = ProcessHandle.of(pid).orElseThrow();
+        assertThat(handle.isAlive()).isTrue();
+        t.interrupt();
+        t.join(20_000);
+        assertThat(t.isAlive()).isFalse();
+        assertThat(thrown.get()).isInstanceOf(RuntimeException.class)
+                .hasCauseInstanceOf(InterruptedException.class);
+        assertThat(flag.get()).as("interrupt flag restored").isTrue();
+        long end = System.nanoTime() + 10_000_000_000L;
+        while (handle.isAlive() && System.nanoTime() < end) {
+            Thread.sleep(20);
+        }
+        assertThat(handle.isAlive()).as("subprocess destroyed").isFalse();
+        rt.close();
+    }
 }

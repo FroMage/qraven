@@ -954,17 +954,34 @@ public class BuildRuntime {
             cmd.add(protoFile.toString());
         }
 
+        runTool(cmd, "protoc", "protoc");
+    }
+
+    /**
+     * Runs a code generator subprocess, draining its output before waiting for it. If the thread is
+     * interrupted or anything else goes wrong after the start, the process is destroyed rather than
+     * left running, and the interrupt flag is restored.
+     */
+    static void runTool(List<String> cmd, String name, String failedLabel) {
+        Process process = null;
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
-            Process process = pb.start();
+            process = pb.start();
             String output = new String(process.getInputStream().readAllBytes());
             int exitCode = process.waitFor();
             if (exitCode != 0) {
-                throw new RuntimeException("protoc failed (exit " + exitCode + "):\n" + output);
+                throw new RuntimeException(failedLabel + " failed (exit " + exitCode + "):\n" + output);
             }
-        } catch (IOException | InterruptedException e) {
-            throw new RuntimeException("Failed to run protoc", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("Failed to run " + name, e);
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to run " + name, e);
+        } finally {
+            if (process != null && process.isAlive()) {
+                process.destroyForcibly();
+            }
         }
     }
 
@@ -1018,18 +1035,7 @@ public class BuildRuntime {
                 cmd.add(f.toString());
             }
 
-            try {
-                ProcessBuilder pb = new ProcessBuilder(cmd);
-                pb.redirectErrorStream(true);
-                Process process = pb.start();
-                String output = new String(process.getInputStream().readAllBytes());
-                int exitCode = process.waitFor();
-                if (exitCode != 0) {
-                    throw new RuntimeException("ANTLR4 failed (exit " + exitCode + "):\n" + output);
-                }
-            } catch (IOException | InterruptedException e) {
-                throw new RuntimeException("Failed to run ANTLR4 tool", e);
-            }
+            runTool(cmd, "ANTLR4 tool", "ANTLR4");
         }
     }
 
