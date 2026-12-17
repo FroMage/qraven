@@ -13,10 +13,6 @@
     <description>Qraven Model - what generation learns about each module, and how it is stored for the build</description>
     <url>https://github.com/FroMage/qraven</url>
 
-    <properties>
-        <maven.version>3.9.6</maven.version>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>org.apache.maven</groupId>
