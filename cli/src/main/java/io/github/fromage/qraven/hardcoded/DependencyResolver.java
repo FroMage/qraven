@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Set;
@@ -56,7 +57,7 @@ public class DependencyResolver {
     private final AtomicInteger cacheHits = new AtomicInteger();
     private final AtomicInteger cacheMisses = new AtomicInteger();
 
-    private final ConcurrentHashMap<Integer, List<Dependency>> managedDepsAetherCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, List<Dependency>> managedDepsAetherCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<ResolvedArtifact>> testDepCache = new ConcurrentHashMap<>();
     private final AtomicInteger testDepCacheHits = new AtomicInteger();
     private final AtomicInteger testDepCacheMisses = new AtomicInteger();
@@ -273,19 +274,33 @@ public class DependencyResolver {
         return transferInitiated.get();
     }
 
-    private int computeManagedFingerprint(List<org.apache.maven.model.Dependency> managedDependencies) {
+    /**
+     * Hash over every managed entry (g:a:v:type:classifier:scope:exclusions), so that lists differing in any
+     * entry, such as a version in the middle, never share a cache entry. Allocation-free: it combines the
+     * cached String hash codes into 64 bits.
+     */
+    private static long computeManagedFingerprint(List<org.apache.maven.model.Dependency> managedDependencies) {
         if (managedDependencies == null || managedDependencies.isEmpty()) return 0;
-        int fp = managedDependencies.size();
-        var first = managedDependencies.get(0);
-        var last = managedDependencies.get(managedDependencies.size() - 1);
-        fp = fp * 31 + (first.getGroupId() + ":" + first.getArtifactId()).hashCode();
-        fp = fp * 31 + (last.getGroupId() + ":" + last.getArtifactId()).hashCode();
+        long fp = managedDependencies.size();
+        for (var dep : managedDependencies) {
+            fp = fp * 0x9E3779B97F4A7C15L + Objects.hashCode(dep.getGroupId());
+            fp = fp * 31 + Objects.hashCode(dep.getArtifactId());
+            fp = fp * 31 + Objects.hashCode(dep.getVersion());
+            fp = fp * 31 + Objects.hashCode(dep.getType());
+            fp = fp * 31 + Objects.hashCode(dep.getClassifier());
+            fp = fp * 31 + Objects.hashCode(dep.getScope());
+            for (var excl : dep.getExclusions()) {
+                fp = fp * 31 + Objects.hashCode(excl.getGroupId());
+                fp = fp * 31 + Objects.hashCode(excl.getArtifactId());
+            }
+            fp ^= fp >>> 29;
+        }
         return fp;
     }
 
     private List<Dependency> getAetherManagedDeps(List<org.apache.maven.model.Dependency> managedDependencies) {
         if (managedDependencies == null || managedDependencies.isEmpty()) return List.of();
-        int fp = computeManagedFingerprint(managedDependencies);
+        long fp = computeManagedFingerprint(managedDependencies);
         return managedDepsAetherCache.computeIfAbsent(fp, k -> {
             List<Dependency> result = new ArrayList<>();
             for (org.apache.maven.model.Dependency dep : managedDependencies) {
@@ -322,15 +337,7 @@ public class DependencyResolver {
         // Not sorted: the resolved classpath follows the order the dependencies are declared in, and that
         // order matters (first wins for duplicate classes). Modules with the same dependencies in another order
         // must not share a cached result, or the order a module gets would depend on which one resolved first.
-        int managedFp = managedDependencies != null ? managedDependencies.size() : 0;
-        if (managedDependencies != null && !managedDependencies.isEmpty()) {
-            var first = managedDependencies.get(0);
-            var last = managedDependencies.get(managedDependencies.size() - 1);
-            managedFp = managedFp * 31
-                    + (first.getGroupId() + ":" + first.getArtifactId()).hashCode();
-            managedFp = managedFp * 31
-                    + (last.getGroupId() + ":" + last.getArtifactId()).hashCode();
-        }
+        long managedFp = computeManagedFingerprint(managedDependencies);
         return scope + "#" + managedFp + "|" + String.join("|", depKeys);
     }
 
