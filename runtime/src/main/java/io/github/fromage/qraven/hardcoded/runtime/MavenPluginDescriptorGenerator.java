@@ -34,6 +34,9 @@ public class MavenPluginDescriptorGenerator {
     private static final DotName MOJO = DotName.createSimple("org.apache.maven.plugins.annotations.Mojo");
     private static final DotName PARAMETER = DotName.createSimple("org.apache.maven.plugins.annotations.Parameter");
     private static final DotName COMPONENT = DotName.createSimple("org.apache.maven.plugins.annotations.Component");
+    private static final DotName DEPRECATED = DotName.createSimple("java.lang.Deprecated");
+    /** What maven-plugin-plugin writes for a @Deprecated element without a javadoc @deprecated tag. */
+    private static final String NO_REASON = "No reason given";
     private static final DotName EXECUTE = DotName.createSimple("org.apache.maven.plugins.annotations.Execute");
 
     private static final Pattern M2_PATH_PATTERN = Pattern.compile(
@@ -136,10 +139,34 @@ public class MavenPluginDescriptorGenerator {
             appendElement(xml, 6, "phase", phaseToString(phase));
         }
 
+        // @Execute of the mojo or of its closest superclass that has one
+        AnnotationInstance execute = null;
+        for (ClassInfo c = mojoClass; c != null && execute == null; c = superClass(index, c, classpath, external)) {
+            execute = c.declaredAnnotation(EXECUTE);
+        }
+        if (execute != null) {
+            String executePhase = enumValue(execute, "phase", "NONE");
+            executePhase = "NONE".equals(executePhase) ? stringValue(execute, "customPhase", "") : phaseToString(executePhase);
+            if (!executePhase.isEmpty()) {
+                appendElement(xml, 6, "executePhase", executePhase);
+            }
+            String executeGoal = stringValue(execute, "goal", "");
+            if (!executeGoal.isEmpty()) {
+                appendElement(xml, 6, "executeGoal", executeGoal);
+            }
+            String executeLifecycle = stringValue(execute, "lifecycle", "");
+            if (!executeLifecycle.isEmpty()) {
+                appendElement(xml, 6, "executeLifecycle", executeLifecycle);
+            }
+        }
+
         appendElement(xml, 6, "implementation", mojoClass.name().toString());
         appendElement(xml, 6, "language", "java");
         appendElement(xml, 6, "instantiationStrategy", instantiationToString(instantiation));
         appendElement(xml, 6, "executionStrategy", executionStrategy);
+        if (mojoClass.declaredAnnotation(DEPRECATED) != null) {
+            appendElement(xml, 6, "deprecated", NO_REASON);
+        }
         appendElement(xml, 6, "threadSafe", String.valueOf(threadSafe));
 
         // by field name, as maven-plugin-plugin sorts them; a field of a subclass replaces the one of a superclass
@@ -155,6 +182,9 @@ public class MavenPluginDescriptorGenerator {
                 appendElement(xml, 10, "alias", p.alias);
             }
             appendElement(xml, 10, "type", p.type);
+            if (p.deprecated) {
+                appendElement(xml, 10, "deprecated", NO_REASON);
+            }
             appendElement(xml, 10, "required", String.valueOf(p.required));
             appendElement(xml, 10, "editable", String.valueOf(!p.readonly));
             appendElement(xml, 10, "description", "");
@@ -211,19 +241,9 @@ public class MavenPluginDescriptorGenerator {
             List<String> classpath, Map<DotName, ClassInfo> external) {
         if (classInfo == null) return;
 
-        DotName superName = classInfo.superName();
-        if (superName != null && !superName.toString().equals("java.lang.Object")) {
-            ClassInfo superClass = index.getClassByName(superName);
-            if (superClass == null) {
-                // superclass lives in another module or jar: read it from the classpath
-                if (!external.containsKey(superName)) {
-                    external.put(superName, loadFromClasspath(superName, classpath));
-                }
-                superClass = external.get(superName);
-            }
-            if (superClass != null) {
-                collectFieldsFromHierarchy(index, superClass, parameters, components, classpath, external);
-            }
+        ClassInfo superClass = superClass(index, classInfo, classpath, external);
+        if (superClass != null) {
+            collectFieldsFromHierarchy(index, superClass, parameters, components, classpath, external);
         }
 
         for (FieldInfo field : classInfo.fields()) {
@@ -241,6 +261,7 @@ public class MavenPluginDescriptorGenerator {
                 }
                 info.alias = stringValue(paramAnn, "alias", "");
                 info.name = name;
+                info.deprecated = field.hasAnnotation(DEPRECATED);
                 parameters.put(field.name(), info);
                 continue;
             }
@@ -259,6 +280,23 @@ public class MavenPluginDescriptorGenerator {
                 components.put(field.name(), info);
             }
         }
+    }
+
+    /** The superclass, from the index or else from the classpath (another module or a jar); null when not found. */
+    private static ClassInfo superClass(Index index, ClassInfo classInfo, List<String> classpath,
+            Map<DotName, ClassInfo> external) {
+        DotName superName = classInfo.superName();
+        if (superName == null || superName.toString().equals("java.lang.Object")) {
+            return null;
+        }
+        ClassInfo superClass = index.getClassByName(superName);
+        if (superClass == null) {
+            if (!external.containsKey(superName)) {
+                external.put(superName, loadFromClasspath(superName, classpath));
+            }
+            superClass = external.get(superName);
+        }
+        return superClass;
     }
 
     private static ClassInfo loadFromClasspath(DotName name, List<String> classpath) {
@@ -420,6 +458,7 @@ public class MavenPluginDescriptorGenerator {
 
     private static class ParameterInfo {
         String name;
+        boolean deprecated;
         String type;
         boolean required;
         boolean readonly;

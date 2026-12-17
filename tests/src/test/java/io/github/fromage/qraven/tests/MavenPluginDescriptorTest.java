@@ -175,7 +175,7 @@ class MavenPluginDescriptorTest {
     }
 
     /**
-     * Known differences with maven-plugin-plugin are dropped: executePhase, required*Version, the dependency list
+     * Known differences with maven-plugin-plugin are dropped: required*Version, the dependency list
      * (derived from the m2 paths of the classpath, which cannot tell the provided ones) and the descriptions
      * (they come from the javadoc, which is not read; the fixture has none).
      */
@@ -183,8 +183,7 @@ class MavenPluginDescriptorTest {
         Set<String> out = new TreeSet<>();
         Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
         flatten(doc.getDocumentElement(), "", out);
-        out.removeIf(s -> s.startsWith("/plugin/dependencies") || s.startsWith("/plugin/required")
-                || s.contains("/executePhase"));
+        out.removeIf(s -> s.startsWith("/plugin/dependencies") || s.startsWith("/plugin/required"));
         return out;
     }
 
