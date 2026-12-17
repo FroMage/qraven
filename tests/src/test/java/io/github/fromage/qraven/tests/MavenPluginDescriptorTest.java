@@ -30,8 +30,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MavenPluginDescriptorTest {
 
     private static void compile(Path src, Path out, String... classpath) throws IOException {
+        compile(17, src, out, classpath);
+    }
+
+    /** Compiled for a fixed release, so that the class file version does not depend on the JDK running the test. */
+    private static void compile(int release, Path src, Path out, String... classpath) throws IOException {
         Files.createDirectories(out);
-        List<String> args = new ArrayList<>(List.of("-d", out.toString(), "-proc:none", "-cp",
+        List<String> args = new ArrayList<>(List.of("-d", out.toString(), "-proc:none", "--release",
+                String.valueOf(release), "-cp",
                 String.join(java.io.File.pathSeparator, classpath)));
         try (Stream<Path> s = Files.walk(src)) {
             s.filter(p -> p.toString().endsWith(".java")).forEach(p -> args.add(p.toString()));
@@ -95,7 +101,7 @@ class MavenPluginDescriptorTest {
         Path classes = tmp.resolve("classes");
         compile(src, classes, annOut.toString(), baseJar.toString());
 
-        MavenPluginDescriptorGenerator.generate(classes, "acme", "acme-maven-plugin", "1.0", null, null,
+        MavenPluginDescriptorGenerator.generate(classes, "acme", "acme-maven-plugin", "1.0", null, null, null,
                 List.of(annOut.toString(), baseJar.toString()));
 
         String xml = Files.readString(classes.resolve("META-INF/maven/plugin.xml"));
@@ -126,14 +132,55 @@ class MavenPluginDescriptorTest {
         Path classes = tmp.resolve("classes");
         compile(res.resolve("plug"), classes, stubsOut.toString(), baseJar.toString());
 
-        MavenPluginDescriptorGenerator.generate(classes, "acme", "fx-maven-plugin", "1.0", null, null,
-                List.of(stubsOut.toString(), baseJar.toString()));
+        // the provided maven-plugin-api of the project, where maven-plugin-plugin takes the required Maven version
+        String api = tmp.resolve("repository/org/apache/maven/maven-plugin-api/3.9.6/maven-plugin-api-3.9.6.jar").toString();
+        MavenPluginDescriptorGenerator.generate(classes, "acme", "fx-maven-plugin", "1.0", null, null, null,
+                List.of(stubsOut.toString(), api, baseJar.toString()));
 
         Set<String> expected = flatten(res.resolve("expected-plugin.xml"));
         Set<String> actual = flatten(classes.resolve("META-INF/maven/plugin.xml"));
         assertThat(actual).isEqualTo(expected);
         // the order of the mojos, of their parameters, configuration and requirements is the one of the plugin
         assertThat(order(classes.resolve("META-INF/maven/plugin.xml"))).isEqualTo(order(res.resolve("expected-plugin.xml")));
+    }
+
+    /** requiredJavaVersion is the one of the classes of the plugin, requiredMavenVersion the prerequisite or the API. */
+    @Test
+    void requiredVersions(@TempDir Path tmp) throws Exception {
+        Path res = Path.of(getClass().getResource("/plugin-descriptor").toURI());
+        Path stubsOut = tmp.resolve("stubs-out");
+        compile(res.resolve("stubs"), stubsOut);
+        write(tmp.resolve("src/acme/M.java"), """
+                package acme;
+                @org.apache.maven.plugins.annotations.Mojo(name = "m")
+                public class M extends org.apache.maven.plugin.AbstractMojo { public void execute() {} }
+                """);
+        String api = tmp.resolve("repository/org/apache/maven/maven-plugin-api/3.8.8/maven-plugin-api-3.8.8.jar").toString();
+        String api4 = tmp.resolve("repository/org/apache/maven/maven-api-core/4.0.0-rc-3/maven-api-core-4.0.0-rc-3.jar").toString();
+        String other = tmp.resolve("repository/org/acme/maven-plugin-api/9/maven-plugin-api-9.jar").toString();
+
+        for (int[] release : new int[][] { { 8 }, { 11 }, { 17 } }) {
+            Path classes = tmp.resolve("classes" + release[0]);
+            compile(release[0], tmp.resolve("src"), classes, stubsOut.toString());
+            MavenPluginDescriptorGenerator.generate(classes, "acme", "acme-maven-plugin", "1.0", null, null, null,
+                    List.of(stubsOut.toString(), other, api));
+            String xml = Files.readString(classes.resolve("META-INF/maven/plugin.xml"));
+            assertThat(xml).contains("<requiredJavaVersion>" + (release[0] == 8 ? "1.8" : String.valueOf(release[0]))
+                    + "</requiredJavaVersion>\n  <requiredMavenVersion>3.8.8</requiredMavenVersion>");
+        }
+
+        Path classes = tmp.resolve("classes17");
+        MavenPluginDescriptorGenerator.generate(classes, "acme", "acme-maven-plugin", "1.0", null, null, "3.6.3",
+                List.of(api));
+        assertThat(Files.readString(classes.resolve("META-INF/maven/plugin.xml")))
+                .contains("<requiredMavenVersion>3.6.3</requiredMavenVersion>");
+        MavenPluginDescriptorGenerator.generate(classes, "acme", "acme-maven-plugin", "1.0", null, null, null,
+                List.of(other, api4));
+        assertThat(Files.readString(classes.resolve("META-INF/maven/plugin.xml")))
+                .contains("<requiredMavenVersion>4.0.0-rc-3</requiredMavenVersion>");
+        MavenPluginDescriptorGenerator.generate(classes, "acme", "acme-maven-plugin", "1.0", null, null, null,
+                List.of(other));
+        assertThat(Files.readString(classes.resolve("META-INF/maven/plugin.xml"))).doesNotContain("requiredMavenVersion");
     }
 
     private static List<String> order(Path file) throws Exception {
@@ -177,14 +224,16 @@ class MavenPluginDescriptorTest {
     }
 
     /**
-     * Known differences with maven-plugin-plugin are dropped: required*Version and the descriptions
-     * (they come from the javadoc, which is not read; the fixture has none).
+     * Differences with maven-plugin-plugin that are dropped: the provided dependencies, which are not in its
+     * dependencies and cannot be told from the classpath.
      */
     private static Set<String> flatten(Path file) throws Exception {
         Set<String> out = new TreeSet<>();
         Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file.toFile());
         flatten(doc.getDocumentElement(), "", out);
-        out.removeIf(s -> s.startsWith("/plugin/required"));
+        // the provided dependencies are not in the dependencies of maven-plugin-plugin, and the classpath does not
+        // tell which ones they are
+        out.removeIf(s -> s.startsWith("/plugin/dependencies/dependency[maven-plugin-api]"));
         return out;
     }
 
@@ -192,6 +241,8 @@ class MavenPluginDescriptorTest {
         String p = path + "/" + e.getTagName();
         if (e.getTagName().equals("mojo")) {
             p += "[" + e.getElementsByTagName("goal").item(0).getTextContent() + "]";
+        } else if (e.getTagName().equals("dependency")) {
+            p += "[" + e.getElementsByTagName("artifactId").item(0).getTextContent() + "]";
         } else if (e.getTagName().equals("parameter") || e.getTagName().equals("requirement")) {
             String key = e.getElementsByTagName("name").getLength() > 0
                     ? e.getElementsByTagName("name").item(0).getTextContent()

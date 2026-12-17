@@ -153,4 +153,5 @@ class StubModuleBuild extends ModuleBuild {
     @Override public Map<String, String> allReactorExtensionDeployments() { return Map.of(); }
     @Override public String pluginName() { return null; }
     @Override public String pluginDescription() { return null; }
+    @Override public String pluginMavenPrerequisite() { return null; }
 }

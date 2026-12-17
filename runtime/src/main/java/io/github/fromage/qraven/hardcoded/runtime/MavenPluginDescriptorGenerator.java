@@ -27,6 +27,18 @@ import org.jboss.jandex.Index;
 import org.jboss.jandex.Indexer;
 import org.jboss.jandex.Type;
 
+/**
+ * Writes META-INF/maven/plugin.xml from the annotations of the compiled classes, like maven-plugin-plugin (which is
+ * what the tests compare it with). It only runs for modules with the maven-plugin packaging, and only reads the class
+ * files; what needs more is left out:
+ * <ul>
+ * <li>the descriptions (of the mojos and of the parameters) and the {@code @since} and {@code @deprecated} tags come
+ * from the javadoc of the sources: they are empty, and a deprecated element has "No reason given";</li>
+ * <li>{@code <dependencies>} is read from the classpath, which has the provided dependencies and not their scope, and
+ * not what is not in the local repository (maven-plugin-plugin writes the compile and runtime ones of the project);</li>
+ * <li>requiredJavaVersion is the one of the classes of the plugin, not of its dependencies.</li>
+ * </ul>
+ */
 public class MavenPluginDescriptorGenerator {
 
     private static final DotName MOJO = DotName.createSimple("org.apache.maven.plugins.annotations.Mojo");
@@ -38,9 +50,10 @@ public class MavenPluginDescriptorGenerator {
     private static final DotName EXECUTE = DotName.createSimple("org.apache.maven.plugins.annotations.Execute");
 
     public static void generate(Path classesDir, String groupId, String artifactId, String version,
-            String projectName, String projectDescription,
+            String projectName, String projectDescription, String mavenPrerequisite,
             List<String> classpath) throws IOException {
-        Index index = buildIndex(classesDir);
+        int[] maxClassMajor = new int[1];
+        Index index = buildIndex(classesDir, maxClassMajor);
 
         Collection<AnnotationInstance> mojos = index.getAnnotations(MOJO);
         if (mojos.isEmpty()) {
@@ -60,6 +73,14 @@ public class MavenPluginDescriptorGenerator {
         appendElement(xml, 2, "goalPrefix", goalPrefix);
         appendElement(xml, 2, "isolatedRealm", "false");
         appendElement(xml, 2, "inheritedByDefault", "true");
+        String requiredJava = requiredJavaVersion(maxClassMajor[0]);
+        if (requiredJava != null) {
+            appendElement(xml, 2, "requiredJavaVersion", requiredJava);
+        }
+        String requiredMaven = requiredMavenVersion(mavenPrerequisite, classpath);
+        if (requiredMaven != null) {
+            appendElement(xml, 2, "requiredMavenVersion", requiredMaven);
+        }
         xml.append("  <mojos>\n");
 
         // sorted by goal, as maven-plugin-plugin does
@@ -88,16 +109,50 @@ public class MavenPluginDescriptorGenerator {
         }
     }
 
-    private static Index buildIndex(Path classesDir) throws IOException {
+    /** Indexes the classes, and sets {@code maxClassMajor[0]} to the highest class file major version among them. */
+    private static Index buildIndex(Path classesDir, int[] maxClassMajor) throws IOException {
         Indexer indexer = new Indexer();
         try (var stream = Files.walk(classesDir)) {
             for (Path classFile : stream.filter(p -> p.toString().endsWith(".class")).toList()) {
-                try (InputStream is = Files.newInputStream(classFile)) {
-                    indexer.index(is);
+                byte[] bytes = Files.readAllBytes(classFile);
+                // like maven-plugin-plugin, which does not look at the classes with a dash in their path
+                if (bytes.length >= 8 && classesDir.relativize(classFile).toString().indexOf('-') < 0) {
+                    maxClassMajor[0] = Math.max(maxClassMajor[0], ((bytes[6] & 0xff) << 8) | (bytes[7] & 0xff));
                 }
+                indexer.index(new java.io.ByteArrayInputStream(bytes));
             }
         }
         return indexer.complete();
+    }
+
+    /**
+     * What maven-plugin-plugin calls the required Java version: the one of the highest class file version, "1.8" for
+     * 52 and "9" and above from 53. It looks at the classes of the dependencies as well, which is not done here (it
+     * would read every class of every jar of the classpath): the version is the one of the classes of the plugin.
+     */
+    private static String requiredJavaVersion(int classMajor) {
+        if (classMajor < 45) return null;
+        return classMajor <= 52 ? "1." + (classMajor - 44) : String.valueOf(classMajor - 44);
+    }
+
+    /**
+     * The {@code prerequisites/maven} of the pom or else the version of the Maven plugin API of the classpath, as
+     * maven-plugin-plugin does.
+     */
+    private static String requiredMavenVersion(String mavenPrerequisite, List<String> classpath) {
+        if (mavenPrerequisite != null && !mavenPrerequisite.isBlank()) {
+            return mavenPrerequisite;
+        }
+        if (classpath != null) {
+            for (String path : classpath) {
+                GAV gav = parseGAVFromPath(path);
+                if (gav != null && gav.groupId.equals("org.apache.maven")
+                        && (gav.artifactId.equals("maven-plugin-api") || gav.artifactId.equals("maven-api-core"))) {
+                    return gav.version;
+                }
+            }
+        }
+        return null;
     }
 
     private static void generateMojo(StringBuilder xml, Index index, ClassInfo mojoClass,

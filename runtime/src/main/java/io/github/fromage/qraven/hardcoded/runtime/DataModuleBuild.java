@@ -104,6 +104,7 @@ public final class DataModuleBuild extends ModuleBuild {
     private final Map<String, String> allReactorExtensionDeployments;
     private final String pluginName;
     private final String pluginDescription;
+    private final String pluginMavenPrerequisite;
     private final List<String> kotlinCompilerPlugins;
     private final String kotlinVersion;
     private final String kotlinLanguageVersion;
@@ -235,6 +236,7 @@ public final class DataModuleBuild extends ModuleBuild {
         allReactorExtensionDeployments = copy(m.getAllReactorExtensionDeployments());
         pluginName = m.getProjectName();
         pluginDescription = m.getProjectDescription();
+        pluginMavenPrerequisite = m.getProjectMavenPrerequisite();
         kotlinCompilerPlugins = List.copyOf(m.getKotlinCompilerPlugins());
         kotlinVersion = m.getKotlinVersion();
         kotlinLanguageVersion = m.getKotlinLanguageVersion();
@@ -365,6 +367,7 @@ public final class DataModuleBuild extends ModuleBuild {
     @Override public Map<String, String> allReactorExtensionDeployments() { return allReactorExtensionDeployments; }
     @Override public String pluginName() { return pluginName; }
     @Override public String pluginDescription() { return pluginDescription; }
+    @Override public String pluginMavenPrerequisite() { return pluginMavenPrerequisite; }
     @Override public List<String> kotlinCompilerPlugins() { return kotlinCompilerPlugins; }
     @Override public List<String> kotlinPluginOptions() { return kotlinPluginOptions; }
     @Override public String kotlinVersion() { return kotlinVersion; }
@@ -412,7 +415,7 @@ public final class DataModuleBuild extends ModuleBuild {
                 quarkusBuildSkipWhen, hasGenerateCodeGoal, hasGenerateCodeTestsGoal, hasCodeGenProviders,
                 hasSisuPlugin, moduleServices, hasTestJarGoal, copyResources, generateCodeSkipWhen, quarkusBuildProperties, deploymentClasspath,
                 runtimeExtensionArtifacts, extensionDevProperties, protocVersion, grpcVersion, quarkusGrpcVersion, protobufProtocVersion, protobufGrpcPluginVersion,
-                allReactorExtensionDeployments, pluginName, pluginDescription, kotlinCompilerPlugins,
+                allReactorExtensionDeployments, pluginName, pluginDescription, pluginMavenPrerequisite, kotlinCompilerPlugins,
                 kotlinPluginOptions, kotlinVersion, kotlinLanguageVersion, kotlinApiVersion, shadeExecutions, jarExecutions, sourceGenerators, generatorClasspath, addedSourceDirs
             };
             for (Object value : values) {
