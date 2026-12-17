@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -370,8 +371,11 @@ public class QravenCli {
             final PhaseTimings generationTimings = timings;
             List<ModuleInfo> bootstrapModules = detectBootstrapModules(modules, resolver);
             timings.lap("detect bootstrap modules");
+            // each module's status is worked out once, for both the decision and the report
+            Map<ModuleInfo, String> bootstrapStatuses = bootstrapModules.isEmpty()
+                    ? Map.of() : bootstrapStatuses(bootstrapModules, resolver);
             boolean bootstrapRequired = !bootstrapModules.isEmpty()
-                    && (forceBootstrap || bootstrapNeeded(bootstrapModules, resolver));
+                    && (forceBootstrap || bootstrapStatuses.values().stream().anyMatch(Objects::nonNull));
             timings.lap("check bootstrap jars");
 
             if (bootstrapRequired) {
@@ -387,7 +391,7 @@ public class QravenCli {
                 System.out.println();
                 System.out.println("Bootstrap needed: " + bootstrapModules.size() + " modules");
                 for (ModuleInfo m : bootstrapModules) {
-                    String status = bootstrapStatus(m, resolver);
+                    String status = bootstrapStatuses.get(m);
                     System.out.println("  " + m.getArtifactId() + " (" + (status != null ? status : "up to date") + ")");
                 }
 
@@ -596,13 +600,14 @@ public class QravenCli {
                 .toList();
     }
 
-    private static boolean bootstrapNeeded(List<ModuleInfo> bootstrapModules, DependencyResolver resolver) {
+    /** The {@link #bootstrapStatus} of each module, computed once; the values are null for the up to date ones. */
+    public static Map<ModuleInfo, String> bootstrapStatuses(List<ModuleInfo> bootstrapModules,
+            DependencyResolver resolver) {
+        Map<ModuleInfo, String> statuses = new java.util.IdentityHashMap<>();
         for (ModuleInfo module : bootstrapModules) {
-            if (bootstrapStatus(module, resolver) != null) {
-                return true;
-            }
+            statuses.put(module, bootstrapStatus(module, resolver));
         }
-        return false;
+        return statuses;
     }
 
     /**
