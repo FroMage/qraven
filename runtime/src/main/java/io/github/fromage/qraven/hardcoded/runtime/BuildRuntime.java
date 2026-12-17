@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.AtomicFiles;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.ForwardingJavaFileManager;
@@ -1219,12 +1220,10 @@ public class BuildRuntime {
         try {
             Files.createDirectories(artifactDir);
 
-            Files.copy(pomFile, artifactDir.resolve(artifactId + "-" + version + ".pom"),
-                    StandardCopyOption.REPLACE_EXISTING);
+            AtomicFiles.copy(pomFile, artifactDir.resolve(artifactId + "-" + version + ".pom"));
 
             if (jarFile != null && Files.exists(jarFile)) {
-                Files.copy(jarFile, artifactDir.resolve(artifactId + "-" + version + ".jar"),
-                        StandardCopyOption.REPLACE_EXISTING);
+                AtomicFiles.copy(jarFile, artifactDir.resolve(artifactId + "-" + version + ".jar"));
             }
         } catch (IOException e) {
             throw new RuntimeException("Failed to install " + groupId + ":" + artifactId + ":" + version, e);
@@ -1240,8 +1239,7 @@ public class BuildRuntime {
                 .resolve(version);
         try {
             Files.createDirectories(artifactDir);
-            Files.copy(file, artifactDir.resolve(artifactId + "-" + version + "." + extension),
-                    StandardCopyOption.REPLACE_EXISTING);
+            AtomicFiles.copy(file, artifactDir.resolve(artifactId + "-" + version + "." + extension));
         } catch (IOException e) {
             throw new RuntimeException("Failed to install " + groupId + ":" + artifactId + ":"
                     + version + "." + extension, e);
@@ -1257,9 +1255,8 @@ public class BuildRuntime {
                 .resolve(version);
         try {
             Files.createDirectories(artifactDir);
-            Files.copy(jarFile,
-                    artifactDir.resolve(artifactId + "-" + version + "-" + classifier + ".jar"),
-                    StandardCopyOption.REPLACE_EXISTING);
+            AtomicFiles.copy(jarFile,
+                    artifactDir.resolve(artifactId + "-" + version + "-" + classifier + ".jar"));
         } catch (IOException e) {
             throw new RuntimeException("Failed to install " + groupId + ":" + artifactId + ":"
                     + version + ":" + classifier, e);
