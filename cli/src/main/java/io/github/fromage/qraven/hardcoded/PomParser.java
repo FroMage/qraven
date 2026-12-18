@@ -237,7 +237,12 @@ public class PomParser {
 
     /** The part of a module's data that only depends on its own model (and which coordinates are in the reactor). */
     private void resolveOwn(Model model, ModuleInfo info, Set<String> reactorGAs, List<String> resolveTimings) {
-        extractCompilerConfig(model, info, reactorGAs);
+        resolver.setCurrentModule(info.getArtifactId());
+        try {
+            extractCompilerConfig(model, info, reactorGAs);
+        } finally {
+            resolver.setCurrentModule(null);
+        }
 
         // Like Maven's reactor, build (and so also-make, and install) the parent before its children: a child
         // can't be resolved from the local repository without its parent POM.
@@ -2670,6 +2675,9 @@ public class PomParser {
         List<String> annotationProcessorPaths = new ArrayList<>();
         List<String> testAnnotationProcessorPaths = new ArrayList<>();
         List<String> reactorApArtifactIds = new ArrayList<>();
+        // The expected (installed-layout) jar paths of processors that are reactor modules: built in this run, so
+        // they may legitimately not exist yet, unlike the ones Aether resolved from the repository.
+        Set<String> reactorApPaths = new HashSet<>();
 
         List<Dependency> managedDeps = model.getDependencyManagement() != null
                 ? model.getDependencyManagement().getDependencies() : List.of();
@@ -2679,13 +2687,13 @@ public class PomParser {
             extractCompilerConfigFromPlugins(
                     model.getBuild().getPluginManagement().getPlugins(),
                     compilerArgs, testCompilerArgs, annotationProcessorPaths, testAnnotationProcessorPaths, managedDeps,
-                    reactorGAs, projectVersion, reactorApArtifactIds);
+                    reactorGAs, projectVersion, reactorApArtifactIds, reactorApPaths);
         }
 
         if (model.getBuild() != null) {
             extractCompilerConfigFromPlugins(model.getBuild().getPlugins(),
                     compilerArgs, testCompilerArgs, annotationProcessorPaths, testAnnotationProcessorPaths, managedDeps,
-                    reactorGAs, projectVersion, reactorApArtifactIds);
+                    reactorGAs, projectVersion, reactorApArtifactIds, reactorApPaths);
         }
 
         Properties props = model.getProperties();
@@ -2696,10 +2704,10 @@ public class PomParser {
         info.setTestCompilerArgs(testCompilerArgs);
         info.setAnnotationProcessorPaths(annotationProcessorPaths);
         info.setDeclaredAnnotationProcessorPaths(new ArrayList<>(annotationProcessorPaths));
-        info.setApCacheable(checkApCacheable(annotationProcessorPaths));
+        info.setApCacheable(checkApCacheable(annotationProcessorPaths, reactorApPaths, info.getArtifactId()));
         info.setTestAnnotationProcessorPaths(testAnnotationProcessorPaths);
         info.setDeclaredTestAnnotationProcessorPaths(new ArrayList<>(testAnnotationProcessorPaths));
-        info.setTestApCacheable(checkApCacheable(testAnnotationProcessorPaths));
+        info.setTestApCacheable(checkApCacheable(testAnnotationProcessorPaths, reactorApPaths, info.getArtifactId()));
         for (String apArtifactId : reactorApArtifactIds) {
             if (!info.getReactorDependencies().contains(apArtifactId)) {
                 info.getReactorDependencies().add(apArtifactId);
@@ -2746,25 +2754,54 @@ public class PomParser {
         }
     }
 
-    private static boolean checkApCacheable(List<String> apPaths) {
+    /**
+     * Whether the processors are the Quarkus extension processor and nothing else with a processor service, so the
+     * classloader can be shared. Every processor jar that is not a reactor output was resolved from the local
+     * repository by Aether, so a missing or unreadable one means the resolution failed: that is recorded as an
+     * unresolved artifact (generation then fails, naming the jar and the module) rather than read as "not a
+     * processor". A reactor processor's jar is built in this very run and may not exist yet: it is not required.
+     */
+    private boolean checkApCacheable(List<String> apPaths, Set<String> reactorApPaths, String moduleArtifactId) {
         if (apPaths.isEmpty()) return false;
         boolean foundQuarkusProcessor = false;
+        boolean otherProcessor = false;
         for (String path : apPaths) {
-            String name = java.nio.file.Path.of(path).getFileName().toString().toLowerCase();
+            boolean reactor = reactorApPaths.contains(path);
+            java.io.File file = new java.io.File(path);
+            if (!reactor) {
+                if (!file.isFile()) {
+                    resolver.recordUnusableJar(path, moduleArtifactId,
+                            "the annotation processor jar does not exist in the local repository");
+                    continue;
+                }
+                if (!file.canRead()) {
+                    resolver.recordUnusableJar(path, moduleArtifactId, "the annotation processor jar is not readable");
+                    continue;
+                }
+            }
+            if (otherProcessor) continue; // the remaining jars are still checked above, but need not be opened
+            String name = file.getName().toLowerCase();
             if (name.startsWith("quarkus-extension-processor-")) {
                 foundQuarkusProcessor = true;
                 continue;
             }
-            try (java.util.jar.JarFile jar = new java.util.jar.JarFile(new java.io.File(path))) {
+            if (reactor && !file.isFile()) {
+                continue; // not built yet, nothing to look into
+            }
+            try (java.util.jar.JarFile jar = new java.util.jar.JarFile(file)) {
                 if (jar.getEntry("META-INF/services/javax.annotation.processing.Processor") != null) {
-                    return false;
+                    otherProcessor = true;
                 }
             } catch (Exception e) {
-                // unreadable jar — treat as non-processor
+                if (!reactor) {
+                    resolver.recordUnusableJar(path, moduleArtifactId,
+                            "the annotation processor jar cannot be read as a jar (" + e + ")");
+                }
             }
         }
-        return foundQuarkusProcessor;
+        return foundQuarkusProcessor && !otherProcessor;
     }
+
 
     /**
      * Reads the compiler plugin's configuration. The plugin-level configuration applies to both compilations,
@@ -2780,7 +2817,8 @@ public class PomParser {
                                                    List<Dependency> managedDeps,
                                                    Set<String> reactorGAs,
                                                    String projectVersion,
-                                                   List<String> reactorApArtifactIds) {
+                                                   List<String> reactorApArtifactIds,
+                                                   Set<String> reactorApPaths) {
         for (Plugin plugin : plugins) {
             if (!"maven-compiler-plugin".equals(plugin.getArtifactId())) {
                 continue;
@@ -2791,7 +2829,7 @@ public class PomParser {
                 extractCompilerArgs(config, testCompilerArgs);
                 // plugin-level processors apply to both the main and the test compilation
                 List<String> declared = extractAnnotationProcessorPaths(config, managedDeps,
-                        reactorGAs, projectVersion, reactorApArtifactIds);
+                        reactorGAs, projectVersion, reactorApArtifactIds, reactorApPaths);
                 if (declared != null) {
                     mainApPaths.addAll(declared);
                     testApPaths.addAll(declared);
@@ -2807,7 +2845,7 @@ public class PomParser {
                     if (main || !test) extractCompilerArgs(execConfig, compilerArgs);
                     if (test || !main) extractCompilerArgs(execConfig, testCompilerArgs);
                     List<String> declared = extractAnnotationProcessorPaths(execConfig, managedDeps,
-                            reactorGAs, projectVersion, reactorApArtifactIds);
+                            reactorGAs, projectVersion, reactorApArtifactIds, reactorApPaths);
                     if (declared == null) continue;
                     // An execution's own configuration replaces the plugin-level one, as in Maven.
                     if (main || !test) {
@@ -2890,7 +2928,8 @@ public class PomParser {
                                                          List<Dependency> managedDeps,
                                                          Set<String> reactorGAs,
                                                          String projectVersion,
-                                                         List<String> reactorApArtifactIds) {
+                                                         List<String> reactorApArtifactIds,
+                                                         Set<String> reactorApPaths) {
         Xpp3Dom appNode = config.getChild("annotationProcessorPaths");
         if (appNode == null) {
             return null;
@@ -2922,8 +2961,9 @@ public class PomParser {
                 }
                 if (ver != null && !ver.isBlank()) {
                     if (reactorGAs.contains(gidNode.getValue() + ":" + aidNode.getValue())) {
-                        annotationProcessorPaths.add(
-                                resolver.expectedArtifactPath(gidNode.getValue(), aidNode.getValue(), ver));
+                        String reactorPath = resolver.expectedArtifactPath(gidNode.getValue(), aidNode.getValue(), ver);
+                        annotationProcessorPaths.add(reactorPath);
+                        reactorApPaths.add(reactorPath);
                         reactorApArtifactIds.add(aidNode.getValue());
                     } else {
                         List<String> resolved = resolver.resolveAnnotationProcessorPath(

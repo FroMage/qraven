@@ -166,6 +166,17 @@ public class DependencyResolver {
         }
     }
 
+    /**
+     * A jar that was resolved (so it is in the local repository) but is missing or unreadable now: the resolution
+     * failed, which stops generation like any unresolved dependency, naming the jar and the module.
+     */
+    public void recordUnusableJar(String path, String module, String why) {
+        Unresolved u = unresolved.computeIfAbsent(path, k -> new Unresolved(k, why));
+        if (module != null) {
+            u.requiredBy.add(module);
+        }
+    }
+
     private void record(String coordinates, String reason) {
         Unresolved u = unresolved.computeIfAbsent(coordinates, k -> new Unresolved(k, reason));
         String module = currentModule.get();
