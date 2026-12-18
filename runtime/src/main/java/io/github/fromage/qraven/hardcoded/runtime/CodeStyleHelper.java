@@ -1,7 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
 import io.github.fromage.qraven.hardcoded.AtomicFiles;
-import io.github.fromage.qraven.hardcoded.LocalRepository;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -121,15 +120,9 @@ public class CodeStyleHelper {
                     urls.add(jar.toUri().toURL());
                 }
             }
-        } else {
-            Path m2 = LocalRepository.path();
-            addJarUrl(urls, m2, "org.eclipse.jdt", "org.eclipse.jdt.core");
-            addJarUrl(urls, m2, "org.eclipse.jdt", "ecj");
-            addJarUrl(urls, m2, "org.eclipse.platform", "org.eclipse.text");
-            addJarUrl(urls, m2, "org.eclipse.platform", "org.eclipse.equinox.common");
         }
         if (urls.size() < 4) {
-            throw new IllegalStateException("Eclipse JDT formatter jars not found (found " + urls.size()
+            throw new IllegalStateException("Eclipse JDT formatter jars not found: no (usable) formatter classpath was resolved (found " + urls.size()
                     + " of the 4 required jars)");
         }
 
@@ -408,17 +401,10 @@ public class CodeStyleHelper {
                     urls.add(jar.toUri().toURL());
                 }
             }
-        } else {
-            Path m2 = LocalRepository.path();
-            addJarUrl(urls, m2, "com.facebook", "ktfmt");
-            addJarUrl(urls, m2, "com.google.googlejavaformat", "google-java-format");
-            addJarUrl(urls, m2, "com.google.guava", "guava");
-            addJarUrl(urls, m2, "com.google.guava", "failureaccess");
-            addJarUrl(urls, m2, "com.google.errorprone", "error_prone_annotations");
         }
 
         if (urls.isEmpty()) {
-            throw new IllegalStateException("ktfmt jars not found");
+            throw new IllegalStateException("ktfmt jars not found: no (usable) ktfmt classpath was resolved");
         }
 
         // Isolated from the build's own classpath: ktfmt embeds its own Kotlin compiler, which must not
@@ -468,30 +454,6 @@ public class CodeStyleHelper {
             }
         }
         return files;
-    }
-
-    private void addJarUrl(List<URL> urls, Path m2, String groupId, String artifactId) {
-        Path jar = findJarInM2(m2, groupId, artifactId);
-        if (jar != null) {
-            try {
-                urls.add(jar.toUri().toURL());
-            } catch (Exception e) {
-                // skip
-            }
-        }
-    }
-
-    static Path findJarInM2(Path m2, String groupId, String artifactId) {
-        Path artifactDir = m2.resolve(groupId.replace('.', '/')).resolve(artifactId);
-        if (!Files.isDirectory(artifactDir)) return null;
-        try (var versions = Files.list(artifactDir)) {
-            return versions.filter(Files::isDirectory)
-                    .map(v -> v.resolve(artifactId + "-" + v.getFileName() + ".jar"))
-                    .filter(Files::exists)
-                    .findFirst().orElse(null);
-        } catch (IOException e) {
-            return null;
-        }
     }
 
     public void close() {

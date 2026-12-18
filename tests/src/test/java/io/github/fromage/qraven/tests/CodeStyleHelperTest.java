@@ -263,6 +263,54 @@ class CodeStyleHelperTest {
     }
 
     @Test
+    void formatJava_nullClasspathNeverPicksJarsFromTheLocalRepository(@TempDir Path root, @TempDir Path src,
+            @TempDir Path fakeRepo) throws IOException {
+        // Two versions of every JDT jar in the local repository: the formatter must use neither, there is
+        // no "any version will do" fallback. The jar files are empty, so using one would be a different error.
+        for (String v : new String[] { "1.0", "2.0" }) {
+            for (String[] ga : new String[][] { { "org/eclipse/jdt", "org.eclipse.jdt.core" }, { "org/eclipse/jdt", "ecj" },
+                    { "org/eclipse/platform", "org.eclipse.text" }, { "org/eclipse/platform", "org.eclipse.equinox.common" } }) {
+                Path dir = Files.createDirectories(fakeRepo.resolve(ga[0]).resolve(ga[1]).resolve(v));
+                Files.write(dir.resolve(ga[1] + "-" + v + ".jar"), new byte[0]);
+            }
+        }
+        String previous = System.getProperty("maven.repo.local");
+        System.setProperty("maven.repo.local", fakeRepo.toString());
+        try {
+            CodeStyleHelper jdt = new CodeStyleHelper(projectWithFormatConfig(root), null, null);
+            writeJavaFile(src, UNFORMATTED_JAVA);
+            assertThatThrownBy(() -> jdt.formatJavaFiles(src))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("jars not found")
+                    .hasMessageContaining("found 0 of the 4");
+        } finally {
+            if (previous == null) System.clearProperty("maven.repo.local");
+            else System.setProperty("maven.repo.local", previous);
+        }
+    }
+
+    @Test
+    void formatKotlin_nullClasspathNeverPicksJarsFromTheLocalRepository(@TempDir Path root, @TempDir Path src,
+            @TempDir Path fakeRepo) throws IOException {
+        for (String v : new String[] { "1.0", "2.0" }) {
+            Path dir = Files.createDirectories(fakeRepo.resolve("com/facebook/ktfmt").resolve(v));
+            Files.write(dir.resolve("ktfmt-" + v + ".jar"), new byte[0]);
+        }
+        String previous = System.getProperty("maven.repo.local");
+        System.setProperty("maven.repo.local", fakeRepo.toString());
+        try {
+            CodeStyleHelper kt = new CodeStyleHelper(root, null, null);
+            Files.writeString(src.resolve("T.kt"), "package   t\nfun   f( ) = 1\n");
+            assertThatThrownBy(() -> kt.formatKotlinFiles(src))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("ktfmt jars not found");
+        } finally {
+            if (previous == null) System.clearProperty("maven.repo.local");
+            else System.setProperty("maven.repo.local", previous);
+        }
+    }
+
+    @Test
     void formatJava_noFormatConfigInProjectIsNotAnError(@TempDir Path root, @TempDir Path src) throws IOException {
         CodeStyleHelper jdt = new CodeStyleHelper(root, null, null);
         writeJavaFile(src, UNFORMATTED_JAVA);
