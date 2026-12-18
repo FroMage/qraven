@@ -55,7 +55,7 @@ class PomPackagedModuleBuildTest {
         generator.compileAndPackage();
 
         ProcessBuilder pb = new ProcessBuilder(
-                ProcessHandle.current().info().command().orElse("java"),
+                ProcessHandle.current().info().command().orElse("java"), TestEnv.HOME_ARG,
                 "-jar", outputDir.resolve("build.jar").toString(), "-Dno-progress");
         pb.directory(project.toFile());
         pb.redirectErrorStream(true);

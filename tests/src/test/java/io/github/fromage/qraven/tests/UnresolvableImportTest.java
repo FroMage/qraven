@@ -54,7 +54,7 @@ class UnresolvableImportTest {
 
     private static Run generate(Path project, String... extra) throws Exception {
         java.util.List<String> cmd = new java.util.ArrayList<>(java.util.List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(), TestEnv.HOME_ARG,
                 "-cp", System.getProperty("java.class.path"), QravenCli.class.getName(),
                 "-p", project.toString(), "-nb"));
         cmd.addAll(java.util.List.of(extra));

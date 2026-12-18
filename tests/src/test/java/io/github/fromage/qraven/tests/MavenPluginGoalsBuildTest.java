@@ -128,7 +128,7 @@ class MavenPluginGoalsBuildTest {
     }
 
     private static String run(Path buildJar, Path project) throws Exception {
-        List<String> cmd = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"),
+        List<String> cmd = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"), TestEnv.HOME_ARG,
                 "-jar", buildJar.toString(), "-Dno-progress"));
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(project.toFile());

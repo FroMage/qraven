@@ -33,7 +33,7 @@ class AtomicWritesTest {
     /** Runs qraven in its own JVM, since it exits the process when generation fails. */
     private static Run qraven(Path project, String... args) throws Exception {
         List<String> cmd = new ArrayList<>(List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(), TestEnv.HOME_ARG,
                 "-cp", System.getProperty("java.class.path"), QravenCli.class.getName(),
                 "-p", project.toString(), "-nb", "-Dno-progress"));
         cmd.addAll(List.of(args));

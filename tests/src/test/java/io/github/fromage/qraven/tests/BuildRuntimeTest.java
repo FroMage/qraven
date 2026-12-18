@@ -292,12 +292,10 @@ class BuildRuntimeTest {
         Path testClassesDir = workDir.resolve("test-classes");
         Path testSourceDir = TEST_PROJECTS.resolve("test-compilation/lib/src/test/java");
 
-        String junitJar = findJar("junit-jupiter-api");
+        String junitJar = junitApiJar();
         List<String> testClasspath = new ArrayList<>();
         testClasspath.add(mainClassesDir.toString());
-        if (junitJar != null) {
-            testClasspath.add(junitJar);
-        }
+        testClasspath.add(junitJar);
         runtime.compile(testSourceDir, testClassesDir, testClasspath, List.of(), false,
                 List.of("--release", "17"));
         assertThat(testClassesDir.resolve("com/test/lib/LibTest.class")).exists();
@@ -321,14 +319,12 @@ class BuildRuntimeTest {
                 List.of("--release", "17"));
 
         Path testClassesDir = workDir.resolve("test-classes");
-        String junitJar = findJar("junit-jupiter-api");
+        String junitJar = junitApiJar();
         List<String> testClasspath = new ArrayList<>();
         testClasspath.add(appClassesDir.toString());
         testClasspath.add(libClassesDir.toString());
         testClasspath.add(utilClassesDir.toString());
-        if (junitJar != null) {
-            testClasspath.add(junitJar);
-        }
+        testClasspath.add(junitJar);
         runtime.compile(TEST_PROJECTS.resolve("test-compilation/app/src/test/java"),
                 testClassesDir, testClasspath, List.of(), false, List.of("--release", "17"));
         assertThat(testClassesDir.resolve("com/test/app/AppTest.class")).exists();
@@ -358,17 +354,13 @@ class BuildRuntimeTest {
         assertThat(appClassesDir.resolve("com/test/AppWithAP.class")).exists();
     }
 
-    private static String findJar(String artifactPrefix) {
-        Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
-        try (var stream = Files.walk(m2, 6)) {
-            return stream
-                    .filter(p -> p.getFileName().toString().startsWith(artifactPrefix))
-                    .filter(p -> p.toString().endsWith(".jar"))
-                    .map(Path::toString)
-                    .findFirst()
-                    .orElse(null);
-        } catch (IOException e) {
-            return null;
+    /** The jar of the JUnit API the test JVM runs with, the same on every machine and whatever the local repository. */
+    private static String junitApiJar() throws IOException {
+        try {
+            return Path.of(org.junit.jupiter.api.Test.class.getProtectionDomain().getCodeSource().getLocation().toURI())
+                    .toString();
+        } catch (java.net.URISyntaxException e) {
+            throw new IOException(e);
         }
     }
 

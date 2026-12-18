@@ -27,11 +27,9 @@ class EndToEndBuildTest {
                 "optional-deps-parent", "optional-lib");
     }
 
-    static final Path TEST_PROJECTS = Path.of(System.getProperty("user.dir"))
-            .getParent().resolve("test-projects");
+    static final Path TEST_PROJECTS = TestProjects.ROOT;
 
-    private Path generateBuildJar(String projectName, Path outputDir) throws IOException {
-        Path projectDir = TEST_PROJECTS.resolve(projectName);
+    private Path generateBuildJar(Path projectDir, Path outputDir) throws IOException {
         DependencyResolver resolver = new DependencyResolver();
         PomParser parser = new PomParser(projectDir, resolver);
         List<ModuleInfo> modules = parser.parseProject();
@@ -46,6 +44,7 @@ class EndToEndBuildTest {
     private int runBuild(Path buildJar, Path projectDir, String... extraArgs) throws Exception {
         List<String> cmd = new ArrayList<>();
         cmd.add(ProcessHandle.current().info().command().orElse("java"));
+        cmd.add(TestEnv.HOME_ARG);
         cmd.add("-jar");
         cmd.add(buildJar.toString());
         for (String arg : extraArgs) {
@@ -60,9 +59,9 @@ class EndToEndBuildTest {
     }
 
     @Test
-    void simpleJar_fullBuild(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("simple-jar", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("simple-jar");
+    void simpleJar_fullBuild(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("simple-jar", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         int exitCode = runBuild(buildJar, projectDir);
         assertThat(exitCode).isEqualTo(0);
@@ -76,9 +75,9 @@ class EndToEndBuildTest {
     }
 
     @Test
-    void multiModule_fullBuild(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void multiModule_fullBuild(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         int exitCode = runBuild(buildJar, projectDir);
         assertThat(exitCode).isEqualTo(0);
@@ -90,9 +89,9 @@ class EndToEndBuildTest {
     }
 
     @Test
-    void resourcesAndFiltering_fullBuild(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("resources-and-filtering", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("resources-and-filtering");
+    void resourcesAndFiltering_fullBuild(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("resources-and-filtering", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         int exitCode = runBuild(buildJar, projectDir);
         assertThat(exitCode).isEqualTo(0);
@@ -115,9 +114,9 @@ class EndToEndBuildTest {
     }
 
     @Test
-    void jandexProject_producesIndex(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("jandex-project", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("jandex-project");
+    void jandexProject_producesIndex(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("jandex-project", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         int exitCode = runBuild(buildJar, projectDir);
         assertThat(exitCode).isEqualTo(0);
@@ -131,9 +130,9 @@ class EndToEndBuildTest {
     }
 
     @Test
-    void manifestEntries_inJar(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("manifest-entries", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("manifest-entries");
+    void manifestEntries_inJar(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("manifest-entries", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         int exitCode = runBuild(buildJar, projectDir);
         assertThat(exitCode).isEqualTo(0);
@@ -151,9 +150,9 @@ class EndToEndBuildTest {
     }
 
     @Test
-    void testCompilation_fullBuild(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("test-compilation", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("test-compilation");
+    void testCompilation_fullBuild(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("test-compilation", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         int exitCode = runBuild(buildJar, projectDir);
         assertThat(exitCode).isEqualTo(0);
@@ -171,9 +170,9 @@ class EndToEndBuildTest {
     }
 
     @Test
-    void annotationProcessor_fullBuild(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("with-annotation-processor", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("with-annotation-processor");
+    void annotationProcessor_fullBuild(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("with-annotation-processor", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         int exitCode = runBuild(buildJar, projectDir);
         assertThat(exitCode).isEqualTo(0);
@@ -186,9 +185,9 @@ class EndToEndBuildTest {
     }
 
     @Test
-    void optionalDeps_fullBuild(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("optional-deps", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("optional-deps");
+    void optionalDeps_fullBuild(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("optional-deps", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         int exitCode = runBuild(buildJar, projectDir);
         assertThat(exitCode).isEqualTo(0);
@@ -218,9 +217,9 @@ class EndToEndBuildTest {
     }
 
     @Test
-    void multiModule_filteredBuild(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void multiModule_filteredBuild(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         Files.deleteIfExists(projectDir.resolve("core/target/core-1.0.0.jar"));
         Files.deleteIfExists(projectDir.resolve("util/target/util-1.0.0.jar"));

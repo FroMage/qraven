@@ -22,11 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class IncrementalBuildTest {
 
-    static final Path TEST_PROJECTS = Path.of(System.getProperty("user.dir"))
-            .getParent().resolve("test-projects");
-
-    private Path generateBuildJar(String projectName, Path outputDir) throws IOException {
-        Path projectDir = TEST_PROJECTS.resolve(projectName);
+    private Path generateBuildJar(Path projectDir, Path outputDir) throws IOException {
         DependencyResolver resolver = new DependencyResolver();
         PomParser parser = new PomParser(projectDir, resolver);
         List<ModuleInfo> modules = parser.parseProject();
@@ -41,6 +37,7 @@ class IncrementalBuildTest {
     private String runBuild(Path buildJar, Path projectDir, String... extraArgs) throws Exception {
         List<String> cmd = new ArrayList<>();
         cmd.add(ProcessHandle.current().info().command().orElse("java"));
+        cmd.add(TestEnv.HOME_ARG);
         cmd.add("-jar");
         cmd.add(buildJar.toString());
         cmd.add("-Dno-progress");
@@ -63,9 +60,9 @@ class IncrementalBuildTest {
     }
 
     @Test
-    void incrementalBuild_skipsUpToDate(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("simple-jar", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("simple-jar");
+    void incrementalBuild_skipsUpToDate(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("simple-jar", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         runBuild(buildJar, projectDir);
 
@@ -74,9 +71,9 @@ class IncrementalBuildTest {
     }
 
     @Test
-    void incrementalBuild_rebuildsOnSourceChange(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("simple-jar", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("simple-jar");
+    void incrementalBuild_rebuildsOnSourceChange(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("simple-jar", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         runBuild(buildJar, projectDir);
 
@@ -94,9 +91,9 @@ class IncrementalBuildTest {
     }
 
     @Test
-    void incrementalBuild_rebuildsDependent(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void incrementalBuild_rebuildsDependent(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         runBuild(buildJar, projectDir);
 
