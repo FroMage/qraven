@@ -341,7 +341,7 @@ class IncrementalGenerationTest {
     void regeneratingKeepsAnUnchangedFlattenedPomAsItWas(@TempDir Path tmp) throws Exception {
         Path project = copyProject("platform-bom", tmp.resolve("project"));
         assertThat(cli(project).exit()).isZero();
-        Path flattened = project.resolve("target/qraven/flattened-poms/test-bom-1.0.0.pom");
+        Path flattened = project.resolve("target/qraven/flattened-poms/com.test/test-bom-1.0.0.pom");
         assertThat(flattened).exists();
         Files.setLastModifiedTime(flattened, FileTime.fromMillis(System.currentTimeMillis() - 10_000));
         var before = Files.getLastModifiedTime(flattened);
@@ -355,7 +355,7 @@ class IncrementalGenerationTest {
     void aChangedFlattenedPomIsRewritten(@TempDir Path tmp) throws Exception {
         Path project = copyProject("platform-bom", tmp.resolve("project"));
         assertThat(cli(project).exit()).isZero();
-        Path flattened = project.resolve("target/qraven/flattened-poms/test-bom-1.0.0.pom");
+        Path flattened = project.resolve("target/qraven/flattened-poms/com.test/test-bom-1.0.0.pom");
         String content = Files.readString(flattened);
         Files.setLastModifiedTime(flattened, FileTime.fromMillis(System.currentTimeMillis() - 10_000));
         var before = Files.getLastModifiedTime(flattened);
@@ -365,6 +365,47 @@ class IncrementalGenerationTest {
 
         assertThat(Files.readString(flattened)).isNotEqualTo(content).contains("2.5");
         assertThat(Files.getLastModifiedTime(flattened)).isGreaterThan(before);
+    }
+
+    /** What an older qraven wrote (a flat name) or a module that is gone left behind must not accumulate. */
+    private static void plantStaleFlattenedPoms(Path project) throws IOException {
+        Path dir = project.resolve("target/qraven/flattened-poms");
+        Files.writeString(dir.resolve("test-bom-1.0.0.pom"), "<project/>");
+        Files.createDirectories(dir.resolve("org.gone"));
+        Files.writeString(dir.resolve("org.gone/gone-1.0.pom"), "<project/>");
+    }
+
+    @Test
+    void aFullGenerationRemovesStaleFlattenedPoms(@TempDir Path tmp) throws Exception {
+        Path project = copyProject("platform-bom", tmp.resolve("project"));
+        assertThat(cli(project).exit()).isZero();
+        Path flattened = project.resolve("target/qraven/flattened-poms/com.test/test-bom-1.0.0.pom");
+        plantStaleFlattenedPoms(project);
+        Files.setLastModifiedTime(flattened, FileTime.fromMillis(System.currentTimeMillis() - 10_000));
+        var before = Files.getLastModifiedTime(flattened);
+
+        assertThat(cli(project, "-fg").exit()).isZero();
+
+        Path dir = project.resolve("target/qraven/flattened-poms");
+        assertThat(dir.resolve("test-bom-1.0.0.pom")).doesNotExist();
+        assertThat(dir.resolve("org.gone")).doesNotExist();
+        assertThat(flattened).exists();
+        assertThat(Files.getLastModifiedTime(flattened)).isEqualTo(before);
+    }
+
+    @Test
+    void anIncrementalGenerationRemovesStaleFlattenedPomsToo(@TempDir Path tmp) throws Exception {
+        Path project = copyProject("platform-bom", tmp.resolve("project"));
+        assertThat(cli(project).exit()).isZero();
+        plantStaleFlattenedPoms(project);
+        edit(project.resolve("bom/pom.xml"), "<zed.version>2.0</zed.version>", "<zed.version>2.5</zed.version>");
+
+        assertThat(cli(project, "-i").output()).contains("Incremental generation:");
+
+        Path dir = project.resolve("target/qraven/flattened-poms");
+        assertThat(dir.resolve("test-bom-1.0.0.pom")).doesNotExist();
+        assertThat(dir.resolve("org.gone")).doesNotExist();
+        assertThat(dir.resolve("com.test/test-bom-1.0.0.pom")).exists();
     }
 
     // ---------------------------------------------------------------- removing a module

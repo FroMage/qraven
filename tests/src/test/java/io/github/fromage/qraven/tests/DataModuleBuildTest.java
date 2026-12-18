@@ -143,7 +143,7 @@ class DataModuleBuildTest {
         ModuleInfo with = module();
         with.setFlattenedBomModel(new Model());
 
-        assertThat(of(with).flattenedPomFile()).isEqualTo(POMS.resolve("demo-1.0.pom").toString());
+        assertThat(of(with).flattenedPomFile()).isEqualTo(POMS.resolve("com.test").resolve("demo-1.0.pom").toString());
         assertThat(of(module()).flattenedPomFile()).isNull();
     }
 

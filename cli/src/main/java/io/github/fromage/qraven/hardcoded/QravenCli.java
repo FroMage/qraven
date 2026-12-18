@@ -381,6 +381,7 @@ public class QravenCli {
 
             timings.reset();
             writeState(outputDir, projectDir, generationKey, modules);
+            BuildFileGenerator.removeStaleFlattenedPoms(outputDir, modules);
             timings.lap("write state");
             final Path generatedIn = outputDir;
             final PhaseTimings generationTimings = timings;
