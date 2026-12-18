@@ -13,6 +13,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -199,10 +200,42 @@ public class BuildFileGenerator {
         timings.lap("generator: write sources");
     }
 
+    /**
+     * Deletes the flattened poms that no module of the project has any more (a removed or renamed module, a module
+     * that is no longer a platform BOM, the flat {@code <artifactId>-<version>.pom} files of older generations).
+     * The files of the current modules stay as they are: the build compares their timestamps with the installed
+     * artifacts', and generation only rewrites one whose content changed. Called once per generation with all the
+     * modules, not by each generator, which only knows its own part (the bootstrap build's).
+     */
+    public static void removeStaleFlattenedPoms(Path outputDir, List<ModuleInfo> modules) throws IOException {
+        Path dir = outputDir.resolve(FlattenedPoms.DIRECTORY);
+        if (!Files.isDirectory(dir)) return;
+        Set<Path> expected = new HashSet<>();
+        for (ModuleInfo m : modules) {
+            if (m.getFlattenedBomModel() != null) {
+                expected.add(FlattenedPoms.file(dir, m.getGroupId(), m.getArtifactId(), m.getVersion())
+                        .toAbsolutePath().normalize());
+            }
+        }
+        List<Path> found;
+        try (var stream = Files.walk(dir)) {
+            found = stream.filter(p -> !p.equals(dir)).sorted(Comparator.reverseOrder()).toList();
+        }
+        for (Path p : found) { // deepest first, so a directory is looked at after its files
+            if (Files.isDirectory(p)) {
+                try (var children = Files.list(p)) {
+                    if (children.findAny().isEmpty()) Files.delete(p);
+                }
+            } else if (!expected.contains(p.toAbsolutePath().normalize())) {
+                Files.delete(p);
+            }
+        }
+    }
+
     private String writeFlattenedPom(ModuleInfo module) {
         if (module.getFlattenedBomModel() == null) return null;
-        Path file = outputDir.resolve("flattened-poms")
-                .resolve(module.getArtifactId() + "-" + module.getVersion() + ".pom");
+        Path file = FlattenedPoms.file(outputDir.resolve(FlattenedPoms.DIRECTORY),
+                module.getGroupId(), module.getArtifactId(), module.getVersion());
         try {
             Files.createDirectories(file.getParent());
             java.io.StringWriter xml = new java.io.StringWriter();

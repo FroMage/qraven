@@ -142,7 +142,8 @@ public final class DataModuleBuild extends ModuleBuild {
         platformPropertiesFileName = m.getPlatformPropertiesFileName();
         platformDescriptor = copy(m.getPlatformDescriptor());
         flattenedPomFile = m.getFlattenedBomModel() == null ? null
-                : flattenedPomsDir.resolve(m.getArtifactId() + "-" + m.getVersion() + ".pom").toString();
+                : io.github.fromage.qraven.hardcoded.FlattenedPoms
+                        .file(flattenedPomsDir, m.getGroupId(), m.getArtifactId(), m.getVersion()).toString();
         hasExtensionPlugin = m.isHasExtensionPlugin();
         hasImpsortPlugin = m.isHasImpsortPlugin();
         hasSpotlessPlugin = m.isHasSpotlessPlugin();

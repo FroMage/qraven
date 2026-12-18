@@ -34,7 +34,7 @@ public final class ModuleStates {
         StateStore.State state = StateStore.read(stateFile, null, null, null).orElseThrow(() ->
                 new IllegalStateException("The generation state " + stateFile
                         + " cannot be read, or was written by an incompatible qraven. Run qraven to generate it again."));
-        return new ModuleStates(state, stateFile.toAbsolutePath().getParent().resolve("flattened-poms"));
+        return new ModuleStates(state, stateFile.toAbsolutePath().getParent().resolve(io.github.fromage.qraven.hardcoded.FlattenedPoms.DIRECTORY));
     }
 
     /** The {@code groupId:artifactId} of every module, in the order they were written. */

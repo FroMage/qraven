@@ -100,7 +100,7 @@ class PlatformBomBuildTest {
 
         var bom = GeneratedModules.module(outputDir, "test-bom");
         assertThat(bom.platformPropertiesFileName()).isNull();
-        Path flattened = outputDir.resolve("flattened-poms/test-bom-1.0.0.pom");
+        Path flattened = outputDir.resolve("flattened-poms/com.test/test-bom-1.0.0.pom");
         assertThat(bom.flattenedPomFile()).isEqualTo(flattened.toString());
         assertThat(flattened).exists();
         assertThat(Files.readString(flattened))
