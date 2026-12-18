@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.tests;
 
+import io.github.fromage.qraven.hardcoded.AtomicFiles;
 import io.github.fromage.qraven.hardcoded.QravenCli;
 import io.github.fromage.qraven.hardcoded.runtime.BuildRuntime;
 
@@ -10,7 +11,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -52,6 +55,64 @@ class AtomicWritesTest {
             }
         }
         return to;
+    }
+
+    private static Path touch(Path file, Duration age) throws IOException {
+        Files.writeString(file, "x");
+        Files.setLastModifiedTime(file, FileTime.fromMillis(System.currentTimeMillis() - age.toMillis()));
+        return file;
+    }
+
+    @Test
+    void sweepStale_removesOnlyOldTempFilesOfQravensOwnWrites(@TempDir Path out) throws Exception {
+        List<String> targets = List.of("state.cbor", "build.jar", "generation.complete");
+        Path oldState = touch(out.resolve("state.cbor123456789.tmp"), Duration.ofMinutes(5));
+        Path oldJar = touch(out.resolve("build.jar42.tmp"), Duration.ofHours(1));
+        Path oldMarker = touch(out.resolve("generation.complete7.tmp"), Duration.ofMinutes(5));
+        Path young = touch(out.resolve("state.cbor999.tmp"), Duration.ofSeconds(5));
+        Path state = touch(out.resolve("state.cbor"), Duration.ofDays(1));
+        Path jar = touch(out.resolve("build.jar"), Duration.ofDays(1));
+        Path foreign = touch(out.resolve("notes.tmp"), Duration.ofDays(1));
+        Path sourceLike = touch(out.resolve("Foo.java123.tmp"), Duration.ofDays(1));
+        Path nested = Files.createDirectories(out.resolve("sub"));
+        Path nestedTemp = touch(nested.resolve("state.cbor1.tmp"), Duration.ofDays(1));
+
+        assertThat(AtomicFiles.sweepStale(out, targets, Duration.ofMinutes(1))).isEqualTo(3);
+
+        assertThat(oldState).doesNotExist();
+        assertThat(oldJar).doesNotExist();
+        assertThat(oldMarker).doesNotExist();
+        assertThat(young).exists();
+        assertThat(state).exists();
+        assertThat(jar).exists();
+        assertThat(foreign).exists();
+        assertThat(sourceLike).exists();
+        assertThat(nestedTemp).exists();
+    }
+
+    @Test
+    void sweepStale_missingDirectoryIsNotAnError(@TempDir Path tmp) {
+        assertThat(AtomicFiles.sweepStale(tmp.resolve("absent"), List.of("state.cbor"), Duration.ofMinutes(1)))
+                .isZero();
+    }
+
+    @Test
+    void generation_sweepsStaleTempFilesFromAKilledRunAndKeepsYoungOnes(@TempDir Path tmp) throws Exception {
+        Path project = copyProject(tmp.resolve("project"));
+        Path out = Files.createDirectories(project.resolve("target/qraven"));
+        Path stale = touch(out.resolve("state.cbor1234.tmp"), Duration.ofMinutes(10));
+        Path staleJar = touch(out.resolve("build.jar5678.tmp"), Duration.ofMinutes(10));
+        Path young = touch(out.resolve("generation.complete9.tmp"), Duration.ofSeconds(3));
+
+        Run run = qraven(project);
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        assertThat(stale).doesNotExist();
+        assertThat(staleJar).doesNotExist();
+        assertThat(young).exists();
+        assertThat(out.resolve("state.cbor")).isNotEmptyFile();
+        assertThat(out.resolve("build.jar")).isNotEmptyFile();
+        assertThat(out.resolve("generation.complete")).isNotEmptyFile();
     }
 
     @Test

@@ -104,6 +104,18 @@ public class QravenCli {
 
     private static final String COMPLETE_FILE = "generation.complete";
 
+    /** A temp file this young may belong to a concurrently running qraven, so it is never swept. */
+    static final java.time.Duration STALE_TEMP_AGE = java.time.Duration.ofMinutes(1);
+
+    /**
+     * Removes the temp files a killed earlier run left among the files qraven writes atomically in its output
+     * directory: state.cbor, build.jar and generation.complete. Files in the project's source trees are not
+     * touched, and neither are the local repository copies.
+     */
+    static int sweepStaleTempFiles(Path outputDir) {
+        return AtomicFiles.sweepStale(outputDir, List.of(STATE_FILE, "build.jar", COMPLETE_FILE), STALE_TEMP_AGE);
+    }
+
     private static String stateDigest(Path stateFile) throws IOException {
         try {
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
@@ -300,6 +312,7 @@ public class QravenCli {
 
         if (shouldGenerate) {
             System.out.println("Regenerating: " + regenReason + " (" + regenCheckMs + "ms)");
+            sweepStaleTempFiles(outputDir);
             DependencyResolver resolver = new DependencyResolver();
             long totalStart = System.currentTimeMillis();
 
