@@ -182,10 +182,7 @@ public class DependencyResolver {
     DependencyResolver(Path localRepoPath, List<RemoteRepository> repos) {
         this.localRepoPath = localRepoPath;
 
-        DefaultServiceLocator locator = MavenRepositorySystemUtils.newServiceLocator();
-        locator.addService(RepositoryConnectorFactory.class, BasicRepositoryConnectorFactory.class);
-        locator.addService(TransporterFactory.class, FileTransporterFactory.class);
-        locator.addService(TransporterFactory.class, HttpTransporterFactory.class);
+        DefaultServiceLocator locator = newServiceLocator();
         this.repoSystem = locator.getService(RepositorySystem.class);
 
         this.session = MavenRepositorySystemUtils.newSession();
@@ -224,6 +221,19 @@ public class DependencyResolver {
                 new RemoteRepository.Builder("confluent", "default",
                         "https://packages.confluent.io/maven/").build()
         );
+    }
+
+    /**
+     * The service locator of the repository system. Its descriptor reader gets a model builder per thread, because
+     * the default one is shared by all the resolving threads and its validator is not thread-safe.
+     */
+    static DefaultServiceLocator newServiceLocator() {
+        DefaultServiceLocator locator = MavenRepositorySystemUtils.newServiceLocator();
+        locator.addService(RepositoryConnectorFactory.class, BasicRepositoryConnectorFactory.class);
+        locator.addService(TransporterFactory.class, FileTransporterFactory.class);
+        locator.addService(TransporterFactory.class, HttpTransporterFactory.class);
+        locator.setServices(org.apache.maven.model.building.ModelBuilder.class, new ThreadLocalModelBuilder());
+        return locator;
     }
 
     public Path getLocalRepoPath() {
