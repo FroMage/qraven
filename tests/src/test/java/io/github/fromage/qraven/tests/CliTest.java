@@ -130,6 +130,59 @@ class CliTest {
                 .doesNotContain("Regenerating:").doesNotContain("Compile cache:");
     }
 
+    /** Runs the CLI, and edits the pom (just its mtime) once it has started a generation, i.e. removed the marker. */
+    private static CliResult runCliEditingPomWhileGenerating(Path dir, String... extraArgs) throws Exception {
+        Path marker = dir.resolve("target/qraven/generation.complete");
+        Path pom = dir.resolve("pom.xml");
+        var edited = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread editor = new Thread(() -> {
+            try {
+                long deadline = System.nanoTime() + 120_000_000_000L;
+                while (Files.exists(marker) && System.nanoTime() < deadline) {
+                    Thread.onSpinWait();
+                }
+                Files.setLastModifiedTime(pom, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
+                edited.set(true);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        editor.start();
+        CliResult result = runCli(dir, extraArgs);
+        editor.join();
+        assertThat(edited).isTrue();
+        return result;
+    }
+
+    @Test
+    void pomEditedWhileGenerating_isNoticedByTheNextRun(@TempDir Path dir) throws Exception {
+        writePom(dir, "edit-app", "");
+        assertThat(runCli(dir, "--no-build").exit()).isZero();
+        // a full generation during which the pom is edited, after generation started
+        CliResult during = runCliEditingPomWhileGenerating(dir, "--no-build", "--force-generate");
+        assertThat(during.exit()).as(during.output()).isZero();
+        assertThat(during.output()).contains("Packaged build.jar");
+        CliResult next = runCli(dir, "--no-build");
+        assertThat(next.output()).contains("Regenerating: pom changed: pom.xml");
+        // the regeneration started after the edit: no loop
+        assertThat(runCli(dir, "--no-build").output()).contains("Build files up to date").doesNotContain("Regenerating:");
+    }
+
+    @Test
+    void pomEditedWhileGeneratingIncrementally_isNoticedByTheNextRun(@TempDir Path dir) throws Exception {
+        writePom(dir, "edit-inc-app", "");
+        assertThat(runCli(dir, "--no-build").exit()).isZero();
+        Files.setLastModifiedTime(dir.resolve("pom.xml"),
+                java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + 2000));
+        // the incremental generation finds nothing to recompute (the 'unchanged' path) while the pom is edited
+        CliResult during = runCliEditingPomWhileGenerating(dir, "--no-build", "--incremental");
+        assertThat(during.exit()).as(during.output()).isZero();
+        assertThat(during.output()).contains("Incremental generation:");
+        assertThat(runCli(dir, "--no-build", "--incremental").output()).contains("Regenerating: pom changed");
+        assertThat(runCli(dir, "--no-build", "--incremental").output()).contains("Build files up to date")
+                .doesNotContain("Regenerating:");
+    }
+
     private static void writePom(Path dir, String artifactId, String modulesAndDeps) throws Exception {
         Files.createDirectories(dir);
         Files.writeString(dir.resolve("pom.xml"), """

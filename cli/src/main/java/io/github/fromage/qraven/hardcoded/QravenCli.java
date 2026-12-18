@@ -290,6 +290,8 @@ public class QravenCli {
         Runnable pendingStateWrite = null;
 
         // Phase 1: Generation
+        // taken before any pom is read: build.jar is stamped with it, so a pom edited from here on is newer than the jar
+        long generationStart = System.currentTimeMillis();
         long regenCheckStart = System.currentTimeMillis();
         String regenReason = noGenerate ? null : (forceGenerate ? "forced" : regenerationReason(projectDir, buildJar));
         long regenCheckMs = System.currentTimeMillis() - regenCheckStart;
@@ -394,6 +396,7 @@ public class QravenCli {
                 long stepStart = System.currentTimeMillis();
                 BuildFileGenerator bootstrapGen = new BuildFileGenerator(projectDir, outputDir, threads, resolver);
                 bootstrapGen.setPhaseTimings(timings);
+                bootstrapGen.setJarTimestamp(generationStart);
                 bootstrapGen.setStateWrittenByCaller(true);
                 bootstrapGen.generate(bootstrapModules, "bootstrap");
                 bootstrapGen.compileAndPackage("bootstrap");
@@ -404,6 +407,7 @@ public class QravenCli {
                 stepStart = System.currentTimeMillis();
                 deferredMainGen = new BuildFileGenerator(projectDir, outputDir, threads, resolver);
                 deferredMainGen.setPhaseTimings(timings);
+                deferredMainGen.setJarTimestamp(generationStart);
                 deferredMainGen.setStateWrittenByCaller(true);
                 deferredMainGen.setIncremental(incrementalGeneration);
                 deferredMainGen.setPreBuiltModules(bootstrapModules);
@@ -425,6 +429,7 @@ public class QravenCli {
                 long stepStart = System.currentTimeMillis();
                 BuildFileGenerator generator = new BuildFileGenerator(projectDir, outputDir, threads, resolver);
                 generator.setPhaseTimings(timings);
+                generator.setJarTimestamp(generationStart);
                 generator.setStateWrittenByCaller(true);
                 generator.setIncremental(incrementalGeneration);
                 generator.setProgressListener((detail, current, total) ->
