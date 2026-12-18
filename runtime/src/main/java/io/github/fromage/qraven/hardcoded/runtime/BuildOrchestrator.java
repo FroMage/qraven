@@ -305,13 +305,7 @@ public class BuildOrchestrator {
                     CompletableFuture<?>[] allFutures = modules.stream()
                             .map(m -> m.buildAsync(executor))
                             .toArray(CompletableFuture[]::new);
-                    for (int i = 0; i < allFutures.length; i++) {
-                        try {
-                            allFutures[i].join();
-                        } catch (Exception e) {
-                            // handled below
-                        }
-                    }
+                    awaitBuilds(modules, allFutures);
                 } finally {
                     executor.shutdown();
                 }
@@ -400,8 +394,8 @@ public class BuildOrchestrator {
                         // Only direct failures are detailed: a module skipped because a dependency failed
                         // adds nothing, and is named in the cascade list below.
                         for (ModuleBuild m : modules) {
-                            if (m.getFailureMessage() != null && directFailures.contains(m.artifactId())) {
-                                pw.println(m.getFailureMessage());
+                            if (directFailures.contains(m.artifactId())) {
+                                pw.println(failureReport(m));
                             }
                         }
                         if (!cascadeFailures.isEmpty()) {
@@ -417,8 +411,8 @@ public class BuildOrchestrator {
             String projectRoot = modules.get(0).runtime.getProjectRoot().toString() + "/";
             System.err.println();
             for (ModuleBuild m : modules) {
-                if (m.getFailureMessage() != null && directFailures.contains(m.artifactId())) {
-                    printFormattedError(m.getFailureMessage(), projectRoot);
+                if (directFailures.contains(m.artifactId())) {
+                    printFormattedError(failureReport(m), projectRoot);
                 }
             }
         }
@@ -435,6 +429,27 @@ public class BuildOrchestrator {
         if (!directFailures.isEmpty()) {
             System.exit(1);
         }
+    }
+
+    /**
+     * Waits for every module's build. A module that failed inside doBuild has already recorded why; one whose
+     * build threw anywhere else (for example in doTestCompilation before its try block) has not, so the exception
+     * becomes its failure message and the summary can say why it failed.
+     */
+    public static void awaitBuilds(List<ModuleBuild> modules, CompletableFuture<?>[] futures) {
+        for (int i = 0; i < futures.length; i++) {
+            try {
+                futures[i].join();
+            } catch (Exception e) {
+                modules.get(i).recordFailureIfAbsent(e);
+            }
+        }
+    }
+
+    /** The failure message to report for a module that failed on its own; never null. */
+    public static String failureReport(ModuleBuild m) {
+        String message = m.getFailureMessage();
+        return message != null ? message : "[" + m.artifactId() + "] FAILED: no failure message was recorded";
     }
 
     private static void printFormattedError(String message, String projectRoot) {
