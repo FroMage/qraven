@@ -1,5 +1,6 @@
 package io.github.fromage.qraven.hardcoded.runtime;
 
+import io.github.fromage.qraven.hardcoded.AtomicFiles;
 import io.github.fromage.qraven.hardcoded.LocalRepository;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
@@ -10,6 +11,8 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,6 +34,28 @@ public class CodeStyleHelper {
         this.projectRoot = projectRoot;
         this.jdtFormatterClasspath = jdtFormatterClasspath;
         this.ktfmtClasspath = ktfmtClasspath;
+    }
+
+    /**
+     * Replaces a user source whose content changed: the new content goes to a sibling temp file (named
+     * {@code <name>NNN.tmp}, never a source extension) that is then moved over the original, so a kill or a
+     * full disk can never leave a truncated source. The temp file is created now, hence the rewritten source
+     * is newer than anything built before. Only called when the content differs.
+     */
+    private static void rewrite(Path file, String content) throws IOException {
+        Path temp = AtomicFiles.tempFor(file);
+        try {
+            Files.writeString(temp, content, StandardCharsets.UTF_8);
+            try {
+                Set<PosixFilePermission> mode = Files.getPosixFilePermissions(file);
+                Files.setPosixFilePermissions(temp, mode);
+            } catch (UnsupportedOperationException e) {
+                // not a POSIX file system: nothing to preserve
+            }
+            AtomicFiles.moveInto(temp, file);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     // ============== Java Formatting (Eclipse JDT) ==============
@@ -55,7 +80,7 @@ public class CodeStyleHelper {
                     state.applyMethod.invoke(edit, doc);
                     String formatted = (String) state.getMethod.invoke(doc);
                     if (!formatted.equals(source)) {
-                        Files.writeString(file, formatted, StandardCharsets.UTF_8);
+                        rewrite(file, formatted);
                         count++;
                     }
                 } else {
@@ -317,7 +342,7 @@ public class CodeStyleHelper {
             newContent = newContent.substring(0, newContent.length() - 1);
         }
         if (!newContent.equals(content)) {
-            Files.writeString(file, newContent, StandardCharsets.UTF_8);
+            rewrite(file, newContent);
             return true;
         }
         return false;
@@ -351,7 +376,7 @@ public class CodeStyleHelper {
                 String formatted = (String) state.formatMethod.invoke(null,
                         state.kotlinlangFormat, source);
                 if (!formatted.equals(source)) {
-                    Files.writeString(file, formatted, StandardCharsets.UTF_8);
+                    rewrite(file, formatted);
                     count++;
                 }
             } catch (Exception e) {
