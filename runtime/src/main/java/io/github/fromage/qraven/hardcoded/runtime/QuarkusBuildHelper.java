@@ -2,6 +2,7 @@ package io.github.fromage.qraven.hardcoded.runtime;
 
 import io.github.fromage.qraven.hardcoded.LocalRepository;
 import java.io.StringReader;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -208,6 +209,31 @@ public class QuarkusBuildHelper {
         }
     }
 
+    /**
+     * Invokes the static code generation method reflectively and surfaces the real failure: an
+     * {@link InvocationTargetException} has no message of its own, so callers (which print the message and
+     * walk the cause chain) would otherwise show nothing useful. Errors are rethrown as is. The wrapper is
+     * kept as a suppressed exception so the reflective frames stay in the stack trace.
+     */
+    public static void invokeCodegen(Method method, Object... args) throws Exception {
+        try {
+            method.invoke(null, args);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause == null) {
+                throw e;
+            }
+            cause.addSuppressed(e);
+            if (cause instanceof Exception ex) {
+                throw ex;
+            }
+            if (cause instanceof Error err) {
+                throw err;
+            }
+            throw e;
+        }
+    }
+
     static Path generateCode(ModuleBuild module, List<ModuleBuild> reactorDeps) throws Exception {
         Path generatedSourcesDir = module.targetDir().resolve("generated-sources");
         ClassLoader originalTccl = Thread.currentThread().getContextClassLoader();
@@ -231,7 +257,7 @@ public class QuarkusBuildHelper {
                 buildProps.putAll(module.quarkusBuildProperties());
 
                 long t3 = System.currentTimeMillis();
-                initAndRun.invoke(null, deploymentCl, sourceParentDirs,
+                invokeCodegen(initAndRun, deploymentCl, sourceParentDirs,
                         generatedSourcesDir, module.targetDir(),
                         (Consumer<Path>) p -> {}, app.getApplicationModel(), buildProps,
                         "NORMAL", false);
@@ -270,7 +296,7 @@ public class QuarkusBuildHelper {
                 buildProps.putAll(module.quarkusBuildProperties());
 
                 long t3 = System.currentTimeMillis();
-                initAndRun.invoke(null, deploymentCl, sourceParentDirs,
+                invokeCodegen(initAndRun, deploymentCl, sourceParentDirs,
                         generatedTestSourcesDir, module.targetDir(),
                         (Consumer<Path>) p -> {}, app.getApplicationModel(), buildProps,
                         "NORMAL", true);
