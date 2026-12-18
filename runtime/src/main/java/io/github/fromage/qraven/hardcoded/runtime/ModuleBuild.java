@@ -279,6 +279,27 @@ public abstract class ModuleBuild {
         return failureMessage;
     }
 
+    /**
+     * Records why this module failed when nothing else did: an exception that escaped the build before it could
+     * set a failure message (the module is still counted as failed, but would otherwise be reported without a
+     * reason). A message already set is kept.
+     */
+    public void recordFailureIfAbsent(Throwable thrown) {
+        if (failureMessage != null) {
+            return;
+        }
+        Throwable cause = thrown;
+        while ((cause instanceof java.util.concurrent.CompletionException
+                || cause instanceof java.util.concurrent.ExecutionException) && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        StringBuilder msg = new StringBuilder("[" + artifactId() + "] FAILED: " + cause);
+        for (Throwable c = cause.getCause(); c != null; c = c.getCause()) {
+            msg.append("\n  Caused by: ").append(c.getClass().getName()).append(": ").append(c.getMessage());
+        }
+        failureMessage = msg.toString();
+    }
+
     public void markPreBuilt() {
         buildSucceeded = true;
         mainBuildSucceeded = true;
@@ -783,7 +804,8 @@ public abstract class ModuleBuild {
         }
     }
 
-    private void doTestCompilation() {
+    /** Protected so a test can make it fail; not meant to be overridden otherwise. */
+    protected void doTestCompilation() {
         if (!mainBuildSucceeded) {
             return;
         }
