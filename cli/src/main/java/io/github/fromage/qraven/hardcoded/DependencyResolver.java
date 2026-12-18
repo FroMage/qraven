@@ -443,7 +443,34 @@ public class DependencyResolver {
                 .toList();
     }
 
+    /** A resolver lives for one generation: what it resolved without a problem is not asked of Aether again. */
+    private final ConcurrentHashMap<String, List<String>> processorPathCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Path> pomCache = new ConcurrentHashMap<>();
+
+    /** Observes what Aether does, such as the artifacts it is asked to resolve (a test hook). */
+    public void setRepositoryListener(org.eclipse.aether.RepositoryListener listener) {
+        session.setRepositoryListener(listener);
+    }
+
+    /**
+     * The jars of an artifact and its dependencies. Without managed dependencies the answer only depends on the
+     * coordinates, so a complete one is kept for the later asks of the same generation; one with a problem is not,
+     * so that the problem is recorded (and the resolution retried) each time.
+     */
     public List<String> resolveAnnotationProcessorPath(String groupId, String artifactId, String version,
+                                                        List<org.apache.maven.model.Dependency> managedDependencies) {
+        String key = managedDependencies == null ? groupId + ":" + artifactId + ":" + version : null;
+        if (key != null) {
+            List<String> cached = processorPathCache.get(key);
+            if (cached != null) {
+                return cached;
+            }
+        }
+        return resolveAnnotationProcessorPath(key, groupId, artifactId, version, managedDependencies);
+    }
+
+    private List<String> resolveAnnotationProcessorPath(String cacheKey, String groupId, String artifactId,
+                                                        String version,
                                                         List<org.apache.maven.model.Dependency> managedDependencies) {
         CollectRequest collectRequest = new CollectRequest();
         collectRequest.setRoot(new Dependency(
@@ -463,10 +490,14 @@ public class DependencyResolver {
 
         try {
             DependencyResult result = repoSystem.resolveDependencies(session, depRequest);
-            return result.getArtifactResults().stream()
+            List<String> resolved = result.getArtifactResults().stream()
                     .filter(ArtifactResult::isResolved)
                     .map(ar -> ar.getArtifact().getFile().getAbsolutePath())
                     .toList();
+            if (cacheKey != null && !resolved.isEmpty()) {
+                processorPathCache.put(cacheKey, resolved);
+            }
+            return resolved;
         } catch (DependencyResolutionException e) {
             recordFailure("annotation processor " + groupId + ":" + artifactId + ":" + version, e);
             DependencyResult result = e.getResult();
@@ -481,12 +512,19 @@ public class DependencyResolver {
     }
 
     public Path resolvePom(String groupId, String artifactId, String version) {
+        String key = groupId + ":" + artifactId + ":" + version;
+        Path cached = pomCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
         Artifact artifact = new DefaultArtifact(groupId, artifactId, "pom", version);
         ArtifactRequest request = new ArtifactRequest(artifact, remoteRepos, null);
         try {
             ArtifactResult result = repoSystem.resolveArtifact(session, request);
             if (result.isResolved()) {
-                return result.getArtifact().getFile().toPath();
+                Path pom = result.getArtifact().getFile().toPath();
+                pomCache.put(key, pom);
+                return pom;
             }
         } catch (ArtifactResolutionException e) {
             // fall through
