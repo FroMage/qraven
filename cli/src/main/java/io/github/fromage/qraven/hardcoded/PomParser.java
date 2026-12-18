@@ -67,6 +67,8 @@ public class PomParser {
     private final ConcurrentLinkedQueue<String> modelErrors = new ConcurrentLinkedQueue<>();
     private ProgressListener progressListener;
     private int threads = Runtime.getRuntime().availableProcessors();
+    /** Test seam: called at the start of every model task of an incremental parse. */
+    private volatile java.util.function.Consumer<Path> incrementalModelTaskHook;
     private long scanTimeMs;
     private long resolveTimeMs;
     private PhaseTimings timings = new PhaseTimings();
@@ -85,6 +87,11 @@ public class PomParser {
 
     public void setProgressListener(ProgressListener listener) {
         this.progressListener = listener;
+    }
+
+    /** Test seam: {@code hook} is called with the pom at the start of each model task of {@link #parseIncremental}. */
+    public void setIncrementalModelTaskHook(java.util.function.Consumer<Path> hook) {
+        this.incrementalModelTaskHook = hook;
     }
 
     public void setThreads(int threads) {
@@ -462,6 +469,10 @@ public class PomParser {
                 ModuleInfo old = stored.get(dirty.get(k));
                 futures.add(executor.submit(() -> {
                     PomEntry entry = entriesByPom.get(old.getPomFile().toString());
+                    var hook = incrementalModelTaskHook;
+                    if (hook != null) {
+                        hook.accept(entry.pomFile);
+                    }
                     Set<Path> inputs = Collections.synchronizedSet(new LinkedHashSet<>());
                     Model model = buildEffectiveModel(entry.pomFile, reactorPoms, inputs);
                     if (model != null) {
@@ -478,6 +489,8 @@ public class PomParser {
                 try {
                     f.get();
                 } catch (Exception e) {
+                    // the caller starts a full parse with the same resolver: nothing queued may keep running
+                    executor.shutdownNow();
                     return IncrementalResult.fallback("a module model failed to build: " + e);
                 }
             }
