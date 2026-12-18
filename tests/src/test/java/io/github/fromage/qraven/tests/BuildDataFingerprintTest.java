@@ -41,7 +41,7 @@ class BuildDataFingerprintTest {
 
     private static Run cli(Path project, String... args) throws Exception {
         List<String> cmd = new java.util.ArrayList<>(List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(), TestEnv.HOME_ARG,
                 "-cp", System.getProperty("java.class.path"), QravenCli.class.getName(),
                 "-p", project.toString(), "-Dno-progress"));
         cmd.addAll(List.of(args));

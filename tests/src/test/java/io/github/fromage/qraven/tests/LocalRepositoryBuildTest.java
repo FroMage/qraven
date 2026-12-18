@@ -145,6 +145,7 @@ class LocalRepositoryBuildTest {
     private static int qraven(Path projectDir, Path log, String... args) throws Exception {
         List<String> cmd = new ArrayList<>();
         cmd.add(ProcessHandle.current().info().command().orElse("java"));
+        cmd.add(TestEnv.HOME_ARG);
         cmd.add("-cp");
         cmd.add(System.getProperty("java.class.path"));
         cmd.add("io.github.fromage.qraven.hardcoded.QravenCli");
@@ -202,8 +203,9 @@ class LocalRepositoryBuildTest {
                 }
             }
         });
+        // the "remote" repository is the private repository itself: nothing is downloaded from Maven Central at test time
         List<RemoteRepository> central = List.of(
-                new RemoteRepository.Builder("central", "default", "https://repo.maven.apache.org/maven2").build());
+                new RemoteRepository.Builder("central", "default", REAL_M2.toUri().toString()).build());
         for (String gav : List.of("io.github.fromage.qraven:qraven-runtime:" + version,
                 "org.apache.commons:commons-lang3:3.14.0")) {
             CollectRequest request = new CollectRequest(new Dependency(new DefaultArtifact(gav, null), "compile"),

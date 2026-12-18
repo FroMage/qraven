@@ -60,6 +60,7 @@ class ExecGeneratorBuildTest {
     private static BuildResult runBuild(Path outputDir, Path projectDir, String... extraArgs) throws Exception {
         List<String> cmd = new ArrayList<>();
         cmd.add(ProcessHandle.current().info().command().orElse("java"));
+        cmd.add(TestEnv.HOME_ARG);
         cmd.add("-jar");
         cmd.add(outputDir.resolve("build.jar").toString());
         cmd.add("-Dno-progress");

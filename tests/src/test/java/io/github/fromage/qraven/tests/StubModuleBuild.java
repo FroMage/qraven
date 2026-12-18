@@ -131,7 +131,13 @@ class StubModuleBuild extends ModuleBuild {
     @Override public List<String> testJarModuleDependencyIds() { return testJarModuleDependencyIds; }
     @Override public boolean hasExtensionPlugin() { return hasExtensionPlugin; }
     @Override public String extensionValidationSkipWhen() { return null; }
-    @Override public Map<String, String> extensionDescriptorProperties() { return Map.of(); }
+    // what a module with the extension plugin needs for its descriptor, or the build fails (and exits the JVM)
+    @Override public Map<String, String> extensionDescriptorProperties() {
+        return hasExtensionPlugin
+                ? Map.of("deployment-artifact", groupId + ":" + artifactId + "-deployment:" + version,
+                        "groupId", groupId, "artifactId", artifactId, "version", version)
+                : Map.of();
+    }
     @Override public String extensionProjectName() { return null; }
     @Override public String extensionProjectDescription() { return null; }
     @Override public String extensionScmUrl() { return null; }

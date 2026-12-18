@@ -67,7 +67,7 @@ class GenerationOutputTest {
     void messagesPrintedWhileGeneratingStartOnALineOfTheirOwn(@TempDir Path tmp) throws Exception {
         // the ANTLR project makes generation look for the ANTLR tool, and it reports what it finds as it goes
         Path project = copy("antlr-project", tmp.resolve("project"));
-        List<String> cmd = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+        List<String> cmd = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), TestEnv.HOME_ARG,
                 "-cp", System.getProperty("java.class.path"), QravenCli.class.getName(),
                 "-p", project.toString(), "-nb");
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
@@ -86,7 +86,7 @@ class GenerationOutputTest {
     }
 
     private static String qraven(Path project, String... args) throws Exception {
-        List<String> cmd = new java.util.ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+        List<String> cmd = new java.util.ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), TestEnv.HOME_ARG,
                 "-cp", System.getProperty("java.class.path"), QravenCli.class.getName(), "-p", project.toString()));
         cmd.addAll(List.of(args));
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();

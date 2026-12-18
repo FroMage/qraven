@@ -43,7 +43,7 @@ class IncrementalGenerationTest {
 
     private static Run cli(Path project, List<String> jvmArgs, String... args) throws Exception {
         List<String> cmd = new ArrayList<>(List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString()));
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(), TestEnv.HOME_ARG));
         cmd.addAll(jvmArgs);
         // generation only, unless the test asks for a real build with "+build"
         List<String> arguments = new ArrayList<>(List.of(args));

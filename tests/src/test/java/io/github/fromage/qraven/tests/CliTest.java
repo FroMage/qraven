@@ -51,34 +51,34 @@ class CliTest {
     }
 
     @Test
-    void noBuild_generatesWithoutRunning() throws Exception {
+    void noBuild_generatesWithoutRunning(@TempDir Path fixtures) throws Exception {
         String output = captureOutput(
-                "-p", QRAVEN_ROOT.resolve("test-projects/simple-jar").toString(),
+                "-p", TestProjects.copy("simple-jar", fixtures).toString(),
                 "--no-build");
         assertThat(output).contains("build.jar");
         assertThat(output).contains("Qraven Build Tool");
     }
 
     @Test
-    void noBuild_showsProjectDir() throws Exception {
-        Path projectDir = QRAVEN_ROOT.resolve("test-projects/simple-jar");
+    void noBuild_showsProjectDir(@TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("simple-jar", fixtures);
         String output = captureOutput("-p", projectDir.toString(), "--no-build");
         assertThat(output).contains("Project:");
         assertThat(output).contains(projectDir.toString());
     }
 
     @Test
-    void noBuild_showsThreadCount() throws Exception {
+    void noBuild_showsThreadCount(@TempDir Path fixtures) throws Exception {
         String output = captureOutput(
-                "-p", QRAVEN_ROOT.resolve("test-projects/simple-jar").toString(),
+                "-p", TestProjects.copy("simple-jar", fixtures).toString(),
                 "-t", "4", "--no-build");
         assertThat(output).contains("Threads:  4");
     }
 
     @Test
-    void forceGenerate_regenerates() throws Exception {
+    void forceGenerate_regenerates(@TempDir Path fixtures) throws Exception {
         String output = captureOutput(
-                "-p", QRAVEN_ROOT.resolve("test-projects/simple-jar").toString(),
+                "-p", TestProjects.copy("simple-jar", fixtures).toString(),
                 "--force-generate", "--no-build");
         assertThat(output).contains("Regenerating: forced");
     }
@@ -89,7 +89,7 @@ class CliTest {
         Files.copy(QRAVEN_ROOT.resolve("test-projects/simple-jar/pom.xml"), dir.resolve("pom.xml"));
         Path src = Files.createDirectories(dir.resolve("src/main/java/com/test"));
         Files.writeString(src.resolve("Broken.java"), "package com.test; class Broken { this does not compile }");
-        Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+        Process p = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), TestEnv.HOME_ARG,
                 "-cp", System.getProperty("java.class.path"), QravenCli.class.getName(),
                 "-p", dir.toString(), "-Dno-progress")
                 .redirectErrorStream(true).start();
@@ -108,7 +108,7 @@ class CliTest {
 
     private static CliResult runCli(Path dir, String... extraArgs) throws Exception {
         List<String> cmd = new ArrayList<>(List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(), TestEnv.HOME_ARG,
                 "-cp", System.getProperty("java.class.path"), QravenCli.class.getName(),
                 "-p", dir.toString(), "-Dno-progress"));
         cmd.addAll(List.of(extraArgs));

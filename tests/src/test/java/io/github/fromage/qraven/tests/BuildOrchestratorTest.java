@@ -22,11 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class BuildOrchestratorTest {
 
-    static final Path TEST_PROJECTS = Path.of(System.getProperty("user.dir"))
-            .getParent().resolve("test-projects");
-
-    private Path generateBuildJar(String projectName, Path outputDir) throws IOException {
-        Path projectDir = TEST_PROJECTS.resolve(projectName);
+    private Path generateBuildJar(Path projectDir, Path outputDir) throws IOException {
         DependencyResolver resolver = new DependencyResolver();
         PomParser parser = new PomParser(projectDir, resolver);
         List<ModuleInfo> modules = parser.parseProject();
@@ -41,6 +37,7 @@ class BuildOrchestratorTest {
     private String runBuild(Path buildJar, Path projectDir, String... extraArgs) throws Exception {
         List<String> cmd = new ArrayList<>();
         cmd.add(ProcessHandle.current().info().command().orElse("java"));
+        cmd.add(TestEnv.HOME_ARG);
         cmd.add("-jar");
         cmd.add(buildJar.toString());
         cmd.add("-Dno-progress");
@@ -63,18 +60,18 @@ class BuildOrchestratorTest {
     }
 
     @Test
-    void filteredBuild_buildsOnlySelectedModule(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void filteredBuild_buildsOnlySelectedModule(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         String output = runBuild(buildJar, projectDir, "-pl", "core");
         assertThat(output).contains("Filtered to 1 module");
     }
 
     @Test
-    void filteredBuild_withAlsoMake(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void filteredBuild_withAlsoMake(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         String output = runBuild(buildJar, projectDir, "-pl", "app", "-am");
         assertThat(output).contains("Filtered to");
@@ -82,9 +79,9 @@ class BuildOrchestratorTest {
     }
 
     @Test
-    void filteredBuild_alsoMakeIncludesTheReactorParent(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void filteredBuild_alsoMakeIncludesTheReactorParent(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         // Without the parent POM installed, the module can't be resolved from the local repository.
         String output = runBuild(buildJar, projectDir, "-pl", "core", "-am");
@@ -92,18 +89,18 @@ class BuildOrchestratorTest {
     }
 
     @Test
-    void filteredBuild_multipleModules(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void filteredBuild_multipleModules(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         String output = runBuild(buildJar, projectDir, "-pl", "core,util");
         assertThat(output).contains("Filtered to 2 modules");
     }
 
     @Test
-    void parallelBuild_multiModule(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void parallelBuild_multiModule(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         String output = runBuild(buildJar, projectDir, "-t", "2");
         assertThat(output).contains("2 threads");
@@ -111,9 +108,9 @@ class BuildOrchestratorTest {
     }
 
     @Test
-    void fullBuild_reportsAllSucceeded(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void fullBuild_reportsAllSucceeded(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         String output = runBuild(buildJar, projectDir);
         assertThat(output).contains("4 succeeded");
@@ -121,9 +118,9 @@ class BuildOrchestratorTest {
     }
 
     @Test
-    void filteredBuild_alsoMakeIncludesTransitiveDeps(@TempDir Path outputDir) throws Exception {
-        Path buildJar = generateBuildJar("multi-module", outputDir);
-        Path projectDir = TEST_PROJECTS.resolve("multi-module");
+    void filteredBuild_alsoMakeIncludesTransitiveDeps(@TempDir Path outputDir, @TempDir Path fixtures) throws Exception {
+        Path projectDir = TestProjects.copy("multi-module", fixtures);
+        Path buildJar = generateBuildJar(projectDir, outputDir);
 
         String output = runBuild(buildJar, projectDir, "-pl", "app", "-am");
         assertThat(output).contains("Filtered to");

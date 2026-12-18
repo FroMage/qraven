@@ -127,7 +127,7 @@ class ParallelFormattingBuildTest {
         generator.compileAndPackage();
 
         Process process = new ProcessBuilder(
-                ProcessHandle.current().info().command().orElse("java"),
+                ProcessHandle.current().info().command().orElse("java"), TestEnv.HOME_ARG,
                 "-jar", outputDir.resolve("build.jar").toString(), "-t", String.valueOf(THREADS))
                 .directory(projectDir.toFile())
                 .redirectErrorStream(true)

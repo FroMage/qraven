@@ -45,7 +45,7 @@ class FailedTestCompileIncrementalTest {
     }
 
     private static Result run(Path buildJar, Path project, String... args) throws Exception {
-        List<String> cmd = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"),
+        List<String> cmd = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"), TestEnv.HOME_ARG,
                 "-jar", buildJar.toString(), "-Dno-progress"));
         cmd.addAll(List.of(args));
         ProcessBuilder pb = new ProcessBuilder(cmd);

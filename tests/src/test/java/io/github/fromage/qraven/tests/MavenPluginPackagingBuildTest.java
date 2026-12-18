@@ -27,10 +27,13 @@ class MavenPluginPackagingBuildTest {
     @AfterAll
     static void removeInstalledArtifacts() throws Exception {
         TestRepo.removeInstalled("plugin-packaging");
+        TestRepo.restorePluginApi();
     }
 
     @Test
     void descriptorOfAMavenPlugin(@TempDir Path tmp) throws Exception {
+        // stand-ins for the plugin API in the private repository: no download from Maven Central at test time
+        TestRepo.installPluginApiStubs(tmp);
         Path project = Files.createDirectories(tmp.resolve("project"));
         Files.writeString(project.resolve("pom.xml"), """
                 <?xml version="1.0" encoding="UTF-8"?>
@@ -103,7 +106,7 @@ class MavenPluginPackagingBuildTest {
     }
 
     private static String run(Path buildJar, Path project) throws Exception {
-        List<String> cmd = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"),
+        List<String> cmd = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"), TestEnv.HOME_ARG,
                 "-jar", buildJar.toString(), "-Dno-progress"));
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(project.toFile());
