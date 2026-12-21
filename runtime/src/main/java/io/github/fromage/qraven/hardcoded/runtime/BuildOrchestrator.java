@@ -320,6 +320,11 @@ public class BuildOrchestrator {
             for (Handler h : originalJulHandlers) {
                 julRoot.addHandler(h);
             }
+            // Nothing writes to the log any more; closed here so that a build that throws does not leak it.
+            // (Closing twice is harmless: the normal path closes again before appending the failure summary.)
+            if (buildLog != null) {
+                buildLog.close();
+            }
 
             if (!modules.isEmpty()) {
                 long closeStart = System.currentTimeMillis();
