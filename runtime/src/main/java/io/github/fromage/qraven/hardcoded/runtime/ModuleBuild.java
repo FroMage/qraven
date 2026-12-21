@@ -592,7 +592,8 @@ public abstract class ModuleBuild {
                 if (hasKotlinSources() && !skipFormat && hasSpotlessPlugin()) {
                     if (progress != null) progress.phaseChanged(threadIdx, artifactId(), "ktfmt", 0);
                     t = System.currentTimeMillis();
-                    runtime.getCodeStyleHelper().formatKotlinFiles(kotlinSourceDir());
+                    runtime.getCodeStyleHelper().formatKotlinFiles(
+                            formatCacheFile("kotlin-main"), kotlinSourceDir());
                     recordPhase("ktfmt", t);
                 }
 
@@ -623,8 +624,7 @@ public abstract class ModuleBuild {
                     if (progress != null) progress.phaseChanged(threadIdx, artifactId(), "format", 0);
                     t = System.currentTimeMillis();
                     CodeStyleHelper codeStyle = runtime.getCodeStyleHelper();
-                    codeStyle.formatJavaFiles(sourceDir());
-                    if (hasImpsortPlugin()) codeStyle.sortImports(sourceDir());
+                    codeStyle.formatJavaFiles(formatCacheFile("java-main"), hasImpsortPlugin(), sourceDir());
                     recordPhase("format", t);
                 }
 
@@ -985,8 +985,7 @@ public abstract class ModuleBuild {
             if (progress != null) progress.phaseChanged(threadIdx, artifactId(), "test-format", 0);
             t = System.currentTimeMillis();
             CodeStyleHelper codeStyle = runtime.getCodeStyleHelper();
-            codeStyle.formatJavaFiles(testSourceDir());
-            if (hasImpsortPlugin()) codeStyle.sortImports(testSourceDir());
+            codeStyle.formatJavaFiles(formatCacheFile("java-test"), hasImpsortPlugin(), testSourceDir());
             recordPhase("test-format", t);
         }
 
@@ -1011,6 +1010,15 @@ public abstract class ModuleBuild {
             runtime.installClassified(testsJar, groupId(), artifactId(), version(), "tests");
             recordPhase("test-jar", t);
         }
+    }
+
+    /**
+     * Where the formatter remembers which sources of this module are already formatted: under {@code target/}
+     * with the other build state (so {@code clean} drops it, and it is never a source or an input of the
+     * up-to-date check), one file per source tree so that nothing is shared between threads.
+     */
+    private Path formatCacheFile(String tree) {
+        return targetDir().resolve("qraven/format-cache-" + tree + ".txt");
     }
 
     private List<String> kotlinLanguageArgs() {

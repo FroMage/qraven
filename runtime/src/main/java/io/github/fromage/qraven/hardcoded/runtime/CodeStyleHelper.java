@@ -5,11 +5,13 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.Set;
 import java.util.ArrayList;
@@ -69,29 +71,35 @@ public class CodeStyleHelper {
         int count = 0;
         for (Path file : javaFiles) {
             try {
-                String source = Files.readString(file, StandardCharsets.UTF_8);
-                // The JDT formatter keeps per-call state in the instance and is not thread safe, while
-                // modules are built in parallel and share this helper: use one formatter per thread.
-                Object edit = state.formatMethod.invoke(state.formatter(), state.formatKind,
-                        source, 0, source.length(), 0, "\n");
-                if (edit != null) {
-                    Object doc = state.docCtor.newInstance(source);
-                    state.applyMethod.invoke(edit, doc);
-                    String formatted = (String) state.getMethod.invoke(doc);
-                    if (!formatted.equals(source)) {
-                        rewrite(file, formatted);
-                        count++;
-                    }
-                } else {
-                    // JDT returns null when it cannot parse the source (e.g. syntax newer than the
-                    // configured compliance) and for empty files: not fatal, but never silent.
-                    System.err.println("WARNING: Java formatter produced no edit, file left unformatted: " + file);
-                }
+                if (formatJavaFile(state, file) == Outcome.REWRITTEN) count++;
             } catch (Exception e) {
                 throw failure("Java formatting failed for " + file, e);
             }
         }
         return count;
+    }
+
+    /** What happened to one file; {@code NOT_VERIFIED} files are not known to be formatted. */
+    private enum Outcome { UNCHANGED, REWRITTEN, NOT_VERIFIED }
+
+    private Outcome formatJavaFile(FormatterState state, Path file) throws Exception {
+        String source = Files.readString(file, StandardCharsets.UTF_8);
+        // The JDT formatter keeps per-call state in the instance and is not thread safe, while
+        // modules are built in parallel and share this helper: use one formatter per thread.
+        Object edit = state.formatMethod.invoke(state.formatter(), state.formatKind,
+                source, 0, source.length(), 0, "\n");
+        if (edit == null) {
+            // JDT returns null when it cannot parse the source (e.g. syntax newer than the
+            // configured compliance) and for empty files: not fatal, but never silent.
+            System.err.println("WARNING: Java formatter produced no edit, file left unformatted: " + file);
+            return Outcome.NOT_VERIFIED;
+        }
+        Object doc = state.docCtor.newInstance(source);
+        state.applyMethod.invoke(edit, doc);
+        String formatted = (String) state.getMethod.invoke(doc);
+        if (formatted.equals(source)) return Outcome.UNCHANGED;
+        rewrite(file, formatted);
+        return Outcome.REWRITTEN;
     }
 
     private FormatterState getJdtFormatter() {
@@ -390,18 +398,20 @@ public class CodeStyleHelper {
         int count = 0;
         for (Path file : ktFiles) {
             try {
-                String source = Files.readString(file, StandardCharsets.UTF_8);
-                String formatted = (String) state.formatMethod.invoke(null,
-                        state.kotlinlangFormat, source);
-                if (!formatted.equals(source)) {
-                    rewrite(file, formatted);
-                    count++;
-                }
+                if (formatKotlinFile(state, file)) count++;
             } catch (Exception e) {
                 throw failure("Kotlin formatting failed for " + file, e);
             }
         }
         return count;
+    }
+
+    private boolean formatKotlinFile(KtfmtState state, Path file) throws Exception {
+        String source = Files.readString(file, StandardCharsets.UTF_8);
+        String formatted = (String) state.formatMethod.invoke(null, state.kotlinlangFormat, source);
+        if (formatted.equals(source)) return false;
+        rewrite(file, formatted);
+        return true;
     }
 
     private KtfmtState getKtfmtFormatter() {
@@ -454,6 +464,174 @@ public class CodeStyleHelper {
 
     private record KtfmtState(URLClassLoader classLoader, Method formatMethod,
             Object kotlinlangFormat) {
+    }
+
+    // ============== Skip cache ==============
+
+    /** Files looked at, files skipped because the cache vouched for them, files rewritten. */
+    public record FormatResult(int checked, int skipped, int rewritten) {
+    }
+
+    /**
+     * A file modified less than this long ago is not recorded as formatted: a later edit within the timestamp
+     * granularity of the file system could leave size and mtime unchanged and be wrongly skipped. Such a file
+     * (typically one just rewritten by this very run) is simply verified again by the next build.
+     */
+    volatile long racyWindowMillis = 1000;
+
+    /**
+     * Formats the Java files under {@code sourceDir} (Eclipse JDT) and sorts their imports when asked, skipping
+     * the files that {@code cacheFile} records as already processed under the current configuration. The build
+     * output is the same as without cache: a file is only skipped when its size and modification time are those
+     * it had when it was verified or rewritten as formatted. A null {@code cacheFile} disables the cache.
+     */
+    public FormatResult formatJavaFiles(Path cacheFile, boolean sortImports, Path sourceDir) {
+        List<Path> javaFiles = collectFiles(new Path[] {sourceDir}, ".java");
+        if (javaFiles.isEmpty()) return new FormatResult(0, 0, 0);
+
+        FormatCache cache = FormatCache.load(cacheFile, cacheFile == null ? "" : javaCacheKey(sortImports));
+        FormatterState state = null;
+        boolean stateLoaded = false;
+        int skipped = 0;
+        int rewritten = 0;
+        for (Path file : javaFiles) {
+            String rel = sourceDir.relativize(file).toString();
+            BasicFileAttributes before = attributes(file, "Java formatting failed for ");
+            if (cache.isFormatted(rel, before)) {
+                cache.keep(rel, before);
+                skipped++;
+                continue;
+            }
+            if (!stateLoaded) {
+                state = getJdtFormatter(); // null: the project has no Eclipse format config
+                stateLoaded = true;
+            }
+            try {
+                boolean changed = false;
+                boolean verified = true;
+                if (state != null) {
+                    Outcome outcome = formatJavaFile(state, file);
+                    changed = outcome == Outcome.REWRITTEN;
+                    verified = outcome != Outcome.NOT_VERIFIED;
+                }
+                if (sortImports) {
+                    changed |= sortFileImports(file);
+                }
+                if (changed) rewritten++;
+                if (verified) recordIfStable(cache, rel, file, before, changed);
+            } catch (Exception e) {
+                throw failure("Java formatting failed for " + file, e);
+            }
+        }
+        cache.save();
+        return new FormatResult(javaFiles.size(), skipped, rewritten);
+    }
+
+    /** The Kotlin counterpart of {@link #formatJavaFiles(Path, boolean, Path)} (ktfmt, no import sorting). */
+    public FormatResult formatKotlinFiles(Path cacheFile, Path sourceDir) {
+        List<Path> ktFiles = collectFiles(new Path[] {sourceDir}, ".kt");
+        if (ktFiles.isEmpty()) return new FormatResult(0, 0, 0);
+
+        FormatCache cache = FormatCache.load(cacheFile, cacheFile == null ? "" : kotlinCacheKey());
+        KtfmtState state = null;
+        int skipped = 0;
+        int rewritten = 0;
+        for (Path file : ktFiles) {
+            String rel = sourceDir.relativize(file).toString();
+            BasicFileAttributes before = attributes(file, "Kotlin formatting failed for ");
+            if (cache.isFormatted(rel, before)) {
+                cache.keep(rel, before);
+                skipped++;
+                continue;
+            }
+            if (state == null) state = getKtfmtFormatter();
+            try {
+                boolean changed = formatKotlinFile(state, file);
+                if (changed) rewritten++;
+                recordIfStable(cache, rel, file, before, changed);
+            } catch (Exception e) {
+                throw failure("Kotlin formatting failed for " + file, e);
+            }
+        }
+        cache.save();
+        return new FormatResult(ktFiles.size(), skipped, rewritten);
+    }
+
+    private static BasicFileAttributes attributes(Path file, String failureMessage) {
+        try {
+            return Files.readAttributes(file, BasicFileAttributes.class);
+        } catch (IOException e) {
+            throw failure(failureMessage + file, e);
+        }
+    }
+
+    /**
+     * Records a file that is now known to be formatted. A rewritten file is recorded with the attributes it has
+     * after the rewrite; a verified one only if it was not touched while it was being processed (the attributes
+     * must still be those read before). Files modified within {@link #racyWindowMillis} are not recorded.
+     */
+    private void recordIfStable(FormatCache cache, String rel, Path file, BasicFileAttributes before,
+            boolean rewritten) throws IOException {
+        BasicFileAttributes after = Files.readAttributes(file, BasicFileAttributes.class);
+        if (!rewritten && (after.size() != before.size()
+                || !after.lastModifiedTime().equals(before.lastModifiedTime()))) {
+            return;
+        }
+        if (after.lastModifiedTime().toMillis() > System.currentTimeMillis() - racyWindowMillis) {
+            return;
+        }
+        cache.record(rel, after);
+    }
+
+    /** Version of the in-process import sorter and of the glue around the formatters: bump when their output changes. */
+    private static final String TOOLS_VERSION = "impsort-1/glue-1";
+
+    private volatile String eclipseConfigDigest;
+
+    private String javaCacheKey(boolean sortImports) {
+        String config = eclipseConfigDigest;
+        if (config == null) {
+            Path formatConfigFile = projectRoot.resolve(
+                    "independent-projects/ide-config/src/main/resources/eclipse-format.xml");
+            try {
+                config = Files.exists(formatConfigFile) ? sha256(Files.readAllBytes(formatConfigFile)) : "none";
+            } catch (IOException e) {
+                config = "unreadable:" + System.nanoTime(); // never matches a stored key
+            }
+            eclipseConfigDigest = config;
+        }
+        return sha256(("java|" + TOOLS_VERSION + "|sort=" + sortImports + "|config=" + config + "|jdt="
+                + classpathIdentity(jdtFormatterClasspath)).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String kotlinCacheKey() {
+        return sha256(("kotlin|" + TOOLS_VERSION + "|style=KOTLINLANG_FORMAT|ktfmt="
+                + classpathIdentity(ktfmtClasspath)).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The classpath entries with their size and modification time, so that a jar replaced in place counts too. */
+    private static String classpathIdentity(String classpath) {
+        if (classpath == null || classpath.isBlank()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String entry : classpath.split(File.pathSeparator)) {
+            sb.append(entry);
+            try {
+                BasicFileAttributes a = Files.readAttributes(Path.of(entry), BasicFileAttributes.class);
+                sb.append('#').append(a.size()).append('#').append(a.lastModifiedTime().toMillis());
+            } catch (IOException | RuntimeException e) {
+                sb.append("#missing");
+            }
+            sb.append(File.pathSeparatorChar);
+        }
+        return sb.toString();
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // ============== Helpers ==============
