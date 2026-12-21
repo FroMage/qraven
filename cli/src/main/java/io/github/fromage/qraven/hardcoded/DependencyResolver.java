@@ -41,10 +41,13 @@ import java.util.Objects;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public class DependencyResolver {
 
@@ -55,12 +58,12 @@ public class DependencyResolver {
     private Set<String> reactorGAs = Set.of();
     private Consumer<String> warningConsumer;
 
-    private final ConcurrentHashMap<String, List<ResolvedArtifact>> resolutionCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CompletableFuture<List<ResolvedArtifact>>> resolutionCache = new ConcurrentHashMap<>();
     private final AtomicInteger cacheHits = new AtomicInteger();
     private final AtomicInteger cacheMisses = new AtomicInteger();
 
     private final ConcurrentHashMap<Long, List<Dependency>> managedDepsAetherCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, List<ResolvedArtifact>> testDepCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CompletableFuture<List<ResolvedArtifact>>> testDepCache = new ConcurrentHashMap<>();
     private final AtomicInteger testDepCacheHits = new AtomicInteger();
     private final AtomicInteger testDepCacheMisses = new AtomicInteger();
 
@@ -374,12 +377,59 @@ public class DependencyResolver {
             List<org.apache.maven.model.Dependency> managedDependencies) {
 
         String cacheKey = computeResolutionKey("compile", dependencies, managedDependencies);
-        List<ResolvedArtifact> cached = resolutionCache.get(cacheKey);
-        if (cached != null) {
-            cacheHits.incrementAndGet();
-            return cached;
-        }
+        return resolveOnce(resolutionCache, cacheKey, cacheHits, cacheMisses,
+                () -> doResolveCompileClasspath(dependencies, managedDependencies));
+    }
 
+    /** The outcome of one resolution: only a resolution that did not fail is cached. */
+    private record Attempt(List<ResolvedArtifact> artifacts, boolean cacheable) {
+    }
+
+    /**
+     * One resolution per key: the thread that registers the key's future resolves, the others asking for the same
+     * key meanwhile wait for it. Aether runs outside any map lock. A failed resolution is not cached: its entry is
+     * removed so a later ask retries, and the threads that were waiting resolve it themselves, as they would have
+     * before, recording their own failure. Aether does not call back into these methods, so a thread never waits on
+     * a key it is itself resolving.
+     */
+    private List<ResolvedArtifact> resolveOnce(
+            ConcurrentHashMap<String, CompletableFuture<List<ResolvedArtifact>>> cache, String key,
+            AtomicInteger hits, AtomicInteger misses, Supplier<Attempt> resolution) {
+        CompletableFuture<List<ResolvedArtifact>> mine = new CompletableFuture<>();
+        CompletableFuture<List<ResolvedArtifact>> existing = cache.putIfAbsent(key, mine);
+        if (existing == null) {
+            misses.incrementAndGet();
+            try {
+                Attempt attempt = resolution.get();
+                if (attempt.cacheable()) {
+                    mine.complete(attempt.artifacts());
+                } else {
+                    cache.remove(key, mine);
+                    mine.completeExceptionally(new IllegalStateException("resolution failed: " + key));
+                }
+                return attempt.artifacts();
+            } catch (Throwable t) {
+                cache.remove(key, mine);
+                mine.completeExceptionally(t);
+                throw t;
+            }
+        }
+        try {
+            List<ResolvedArtifact> resolved = existing.get();
+            hits.incrementAndGet();
+            return resolved;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for the resolution of " + key, e);
+        } catch (ExecutionException e) {
+            misses.incrementAndGet();
+            return resolution.get().artifacts();
+        }
+    }
+
+    private Attempt doResolveCompileClasspath(
+            List<org.apache.maven.model.Dependency> dependencies,
+            List<org.apache.maven.model.Dependency> managedDependencies) {
         List<Dependency> aetherManagedDeps = getAetherManagedDeps(managedDependencies);
 
         CollectRequest collectRequest = new CollectRequest();
@@ -399,17 +449,11 @@ public class DependencyResolver {
 
         try {
             DependencyResult result = repoSystem.resolveDependencies(session, depRequest);
-            List<ResolvedArtifact> resolved = toResolvedArtifacts(result);
-            resolutionCache.put(cacheKey, resolved);
-            cacheMisses.incrementAndGet();
-            return resolved;
+            return new Attempt(toResolvedArtifacts(result), true);
         } catch (DependencyResolutionException e) {
             recordFailure("compile dependencies", e);
             DependencyResult result = e.getResult();
-            if (result != null) {
-                return toResolvedArtifacts(result);
-            }
-            return List.of();
+            return new Attempt(result != null ? toResolvedArtifacts(result) : List.of(), false);
         }
     }
 
@@ -420,13 +464,13 @@ public class DependencyResolver {
         if (dependencies.isEmpty()) return List.of();
 
         String cacheKey = computeResolutionKey("test", dependencies, managedDependencies);
-        List<ResolvedArtifact> cached = testDepCache.get(cacheKey);
-        if (cached != null) {
-            testDepCacheHits.incrementAndGet();
-            return cached;
-        }
-        testDepCacheMisses.incrementAndGet();
+        return resolveOnce(testDepCache, cacheKey, testDepCacheHits, testDepCacheMisses,
+                () -> doResolveTestClasspath(dependencies, managedDependencies));
+    }
 
+    private Attempt doResolveTestClasspath(
+            List<org.apache.maven.model.Dependency> dependencies,
+            List<org.apache.maven.model.Dependency> managedDependencies) {
         List<Dependency> aetherManagedDeps = getAetherManagedDeps(managedDependencies);
 
         CollectRequest collectRequest = new CollectRequest();
@@ -442,13 +486,11 @@ public class DependencyResolver {
 
         try {
             DependencyResult result = repoSystem.resolveDependencies(session, depRequest);
-            List<ResolvedArtifact> resolved = toResolvedArtifacts(result);
-            testDepCache.put(cacheKey, resolved);
-            return resolved;
+            return new Attempt(toResolvedArtifacts(result), true);
         } catch (DependencyResolutionException e) {
             recordFailure("test dependencies", e);
             DependencyResult result = e.getResult();
-            return result != null ? toResolvedArtifacts(result) : List.of();
+            return new Attempt(result != null ? toResolvedArtifacts(result) : List.of(), false);
         }
     }
 
