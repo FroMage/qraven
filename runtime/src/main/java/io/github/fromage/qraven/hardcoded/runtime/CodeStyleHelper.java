@@ -112,6 +112,9 @@ public class CodeStyleHelper {
                 "independent-projects/ide-config/src/main/resources/eclipse-format.xml");
         if (!Files.exists(formatConfigFile)) return null;
 
+        // Parsed first: a config that cannot be read faithfully fails before any jar is touched.
+        Map<String, String> options = parseEclipseFormatXml(formatConfigFile);
+
         List<URL> urls = new ArrayList<>();
         if (jdtFormatterClasspath != null && !jdtFormatterClasspath.isBlank()) {
             for (String path : jdtFormatterClasspath.split(java.io.File.pathSeparator)) {
@@ -129,7 +132,6 @@ public class CodeStyleHelper {
         URLClassLoader cl = new URLClassLoader(urls.toArray(new URL[0]),
                 ClassLoader.getPlatformClassLoader());
 
-        Map<String, String> options = parseEclipseFormatXml(formatConfigFile);
         options.putIfAbsent("org.eclipse.jdt.core.compiler.source", "17");
         options.putIfAbsent("org.eclipse.jdt.core.compiler.compliance", "17");
         options.putIfAbsent("org.eclipse.jdt.core.compiler.codegen.targetPlatform", "17");
@@ -169,13 +171,28 @@ public class CodeStyleHelper {
         return new FormatterState(cl, perThread, formatMethod, kind, docCtor, applyMethod, getMethod);
     }
 
-    private Map<String, String> parseEclipseFormatXml(Path xmlFile) throws IOException {
+    private static final Pattern SETTING = Pattern.compile("<setting\\s+id=\"([^\"]+)\"\\s+value=\"([^\"]*)\"/>");
+
+    /**
+     * Reads the settings of an Eclipse formatter profile with a regex (no XML parser). The regex only knows
+     * one exact spelling of a {@code <setting>} element, so every {@code <setting} tag of the file must have
+     * been matched: otherwise a reformatted file (other attribute order, an entity, {@code " />"}) would
+     * silently lose settings and the sources would be formatted with different options.
+     */
+    static Map<String, String> parseEclipseFormatXml(Path xmlFile) throws IOException {
         Map<String, String> options = new HashMap<>();
         String xml = Files.readString(xmlFile, StandardCharsets.UTF_8);
-        Pattern pattern = Pattern.compile("<setting\\s+id=\"([^\"]+)\"\\s+value=\"([^\"]*)\"/>");
-        Matcher matcher = pattern.matcher(xml);
+        Matcher matcher = SETTING.matcher(xml);
+        int matched = 0;
         while (matcher.find()) {
+            matched++;
             options.put(matcher.group(1), matcher.group(2));
+        }
+        int tags = xml.split("<setting\\b", -1).length - 1;
+        if (matched != tags) {
+            throw new IllegalStateException("Eclipse formatter config " + xmlFile + " has " + tags
+                    + " <setting> tags but only " + matched + " could be read (expected exactly <setting id=\"...\" value=\"...\"/>): "
+                    + "refusing to format with a partial configuration");
         }
         return options;
     }
