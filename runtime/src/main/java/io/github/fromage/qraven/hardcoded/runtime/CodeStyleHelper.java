@@ -129,9 +129,18 @@ public class CodeStyleHelper {
                     + " of the 4 required jars)");
         }
 
-        URLClassLoader cl = new URLClassLoader(urls.toArray(new URL[0]),
-                ClassLoader.getPlatformClassLoader());
+        URLClassLoader cl = newClassLoader(urls.toArray(new URL[0]));
+        try {
+            return buildJdtState(cl, formatConfigFile, options);
+        } catch (Throwable t) {
+            // the loader holds the jars open and nothing else will ever close it
+            closeAfterFailure(cl, t);
+            throw t;
+        }
+    }
 
+    private FormatterState buildJdtState(URLClassLoader cl, Path formatConfigFile, Map<String, String> options)
+            throws Exception {
         options.putIfAbsent("org.eclipse.jdt.core.compiler.source", "17");
         options.putIfAbsent("org.eclipse.jdt.core.compiler.compliance", "17");
         options.putIfAbsent("org.eclipse.jdt.core.compiler.codegen.targetPlatform", "17");
@@ -140,7 +149,6 @@ public class CodeStyleHelper {
         Method createFormatter = toolFactoryClass.getMethod("createCodeFormatter", Map.class);
         Object formatter = createFormatter.invoke(null, options); // fail early on a bad config
         if (formatter == null) {
-            cl.close();
             throw new IllegalStateException("Eclipse JDT could not create a code formatter from " + formatConfigFile);
         }
 
@@ -426,19 +434,22 @@ public class CodeStyleHelper {
 
         // Isolated from the build's own classpath: ktfmt embeds its own Kotlin compiler, which must not
         // be mixed with the (different) Kotlin compiler that qraven-runtime ships.
-        URLClassLoader cl = new URLClassLoader(urls.toArray(new URL[0]),
-                ClassLoader.getPlatformClassLoader());
+        URLClassLoader cl = newClassLoader(urls.toArray(new URL[0]));
+        try {
+            Class<?> formatterClass = cl.loadClass("com.facebook.ktfmt.format.Formatter");
+            Class<?> formattingOptionsClass = cl.loadClass("com.facebook.ktfmt.format.FormattingOptions");
 
-        Class<?> formatterClass = cl.loadClass("com.facebook.ktfmt.format.Formatter");
-        Class<?> formattingOptionsClass = cl.loadClass("com.facebook.ktfmt.format.FormattingOptions");
+            Field kotlinlangField = formatterClass.getField("KOTLINLANG_FORMAT");
+            Object kotlinlangFormat = kotlinlangField.get(null);
 
-        Field kotlinlangField = formatterClass.getField("KOTLINLANG_FORMAT");
-        Object kotlinlangFormat = kotlinlangField.get(null);
+            Method formatMethod = formatterClass.getMethod("format",
+                    formattingOptionsClass, String.class);
 
-        Method formatMethod = formatterClass.getMethod("format",
-                formattingOptionsClass, String.class);
-
-        return new KtfmtState(cl, formatMethod, kotlinlangFormat);
+            return new KtfmtState(cl, formatMethod, kotlinlangFormat);
+        } catch (Throwable t) {
+            closeAfterFailure(cl, t);
+            throw t;
+        }
     }
 
     private record KtfmtState(URLClassLoader classLoader, Method formatMethod,
@@ -446,6 +457,19 @@ public class CodeStyleHelper {
     }
 
     // ============== Helpers ==============
+
+    /** The loader of a formatter's jars, isolated from the build's own classpath. A seam for tests. */
+    URLClassLoader newClassLoader(URL[] urls) {
+        return new URLClassLoader(urls, ClassLoader.getPlatformClassLoader());
+    }
+
+    private static void closeAfterFailure(URLClassLoader cl, Throwable failure) {
+        try {
+            cl.close();
+        } catch (IOException | RuntimeException e) {
+            failure.addSuppressed(e);
+        }
+    }
 
     /**
      * A formatter that cannot run must fail the build: files left unformatted are rejected by the
