@@ -333,7 +333,7 @@ $GRAALVM_HOME/bin/native-image \
 
 **Important:** `build.jar` must be compiled with the same JDK version used by `native-image`. A mismatch causes `UnsupportedClassVersionError`.
 
-The binary reads the generation state at run time, which uses reflection on `ModuleInfo`; `qraven-model` ships the reachability metadata for it (`META-INF/native-image/.../reflect-config.json`). This has not been tried with GraalVM since modules became data, so report a problem if the native binary cannot read the state.
+The binary reads the generation state at run time. The state is encoded and decoded by hand-written code, but its schema hash (computed once per run) and the `--dump-module` text dump still use reflection on `ModuleInfo` and its records; `qraven-model` ships the reachability metadata for it (`META-INF/native-image/.../reflect-config.json`). This has not been tried with GraalVM since modules became data, so report a problem if the native binary cannot read the state.
 
 Run the native binary:
 

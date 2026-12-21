@@ -18,8 +18,9 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The state codec reflects over ModuleInfo and every record reachable from it, which a native image only allows for
- * registered classes: reflect-config.json must list all of them.
+ * The state's schema hash and text dump reflect over ModuleInfo and every record reachable from it (encoding and
+ * decoding no longer do), which a native image only allows for registered classes: reflect-config.json must list all
+ * of them. The entries keep all their flags: they could not be narrowed without a native image to prove it.
  */
 class ReflectConfigTest {
 
