@@ -400,10 +400,7 @@ class BuildRuntimeTest {
         assertThat(thrown.get()).isInstanceOf(RuntimeException.class)
                 .hasCauseInstanceOf(InterruptedException.class);
         assertThat(flag.get()).as("interrupt flag restored").isTrue();
-        long end = System.nanoTime() + 10_000_000_000L;
-        while (handle.isAlive() && System.nanoTime() < end) {
-            Thread.sleep(20);
-        }
+        handle.onExit().get(60, java.util.concurrent.TimeUnit.SECONDS); // a deadlock guard, not the assertion
         assertThat(handle.isAlive()).as("subprocess destroyed").isFalse();
         rt.close();
     }

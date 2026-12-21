@@ -42,8 +42,10 @@ class IncrementalGeneratorTest {
         first.compileAndPackage();
         Path mainClass = out.resolve("build-classes/Build.class");
         var compiledAt = Files.getLastModifiedTime(mainClass);
-        var packagedAt = Files.getLastModifiedTime(out.resolve("build.jar"));
-        Thread.sleep(50);
+        // make the jar clearly older instead of sleeping until the clock moved on
+        var packagedAt = java.nio.file.attribute.FileTime.from(
+                Files.getLastModifiedTime(out.resolve("build.jar")).toInstant().minusSeconds(60));
+        Files.setLastModifiedTime(out.resolve("build.jar"), packagedAt);
 
         BuildFileGenerator second = generator(out, resolver, true);
         second.generate(all);
