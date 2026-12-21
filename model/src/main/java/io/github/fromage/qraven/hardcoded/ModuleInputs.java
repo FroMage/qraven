@@ -1,10 +1,12 @@
 package io.github.fromage.qraven.hardcoded;
 
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
-import java.util.function.Predicate;
 
 /**
  * The files a module's installed artifact is built from, and the timestamp test that says whether any of them
@@ -40,17 +42,51 @@ public record ModuleInputs(Path baseDir, Path pomFile, boolean kotlin, boolean t
         return null;
     }
 
-    /** Whether a directory, or anything under it (directories count: they change when a file is added or removed), is newer. */
+    /**
+     * Whether a directory, or anything under it (directories count: they change when a file is added or removed), is newer.
+     * Stops at the first newer entry. A symbolic link counts with the time of its target, as {@code Files.getLastModifiedTime}
+     * gives it, and an entry that can't be read counts as newer (fail safe).
+     */
     private static boolean newer(Path dir, long mtime) {
         if (!Files.isDirectory(dir)) return false;
-        try (var stream = Files.walk(dir)) {
-            return stream.anyMatch((Predicate<Path>) p -> {
-                try {
-                    return Files.getLastModifiedTime(p).toMillis() > mtime;
-                } catch (IOException e) {
-                    return true; // unreadable: treat as changed (fail safe)
+        boolean[] found = {false};
+        try {
+            Files.walkFileTree(dir, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path p, BasicFileAttributes attrs) {
+                    return check(p, attrs);
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path p, BasicFileAttributes attrs) {
+                    return check(p, attrs);
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path p, IOException e) {
+                    return found();
+                }
+
+                private FileVisitResult check(Path p, BasicFileAttributes attrs) {
+                    long time;
+                    if (attrs.isSymbolicLink()) {
+                        try {
+                            time = Files.getLastModifiedTime(p).toMillis();
+                        } catch (IOException e) {
+                            return found(); // dangling or unreadable link: treat as changed
+                        }
+                    } else {
+                        time = attrs.lastModifiedTime().toMillis();
+                    }
+                    return time > mtime ? found() : FileVisitResult.CONTINUE;
+                }
+
+                private FileVisitResult found() {
+                    found[0] = true;
+                    return FileVisitResult.TERMINATE;
                 }
             });
+            return found[0];
         } catch (IOException e) {
             return true;
         }
