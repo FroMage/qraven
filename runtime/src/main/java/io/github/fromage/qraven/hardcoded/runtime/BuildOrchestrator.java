@@ -168,7 +168,7 @@ public class BuildOrchestrator {
             System.exit(1);
         }
 
-        Set<String> willRebuild = incremental ? computeRebuildSet(modules) : null;
+        Set<String> willRebuild = incremental ? computeRebuildSet(modules, threadCount) : null;
         if (willRebuild != null) {
             for (ModuleBuild m : modules) {
                 if (!willRebuild.contains(m.artifactId())) {
@@ -745,7 +745,49 @@ public class BuildOrchestrator {
         return filtered;
     }
 
-    private static Set<String> computeRebuildSet(List<ModuleBuild> modules) {
+    /**
+     * Runs a per-item check, which reads the file system, on at most {@code threads} threads. The result has one entry
+     * per item, in the order of the items, whatever the order the checks finish in, so it is the same as running the
+     * checks one after the other. An exception thrown by a check is rethrown to the caller, as when run serially.
+     * Each item is checked by one thread only.
+     */
+    public static <T> List<String> checkInParallel(List<T> items, java.util.function.Function<T, String> check,
+                                                   int threads) {
+        int n = items.size();
+        int poolSize = Math.min(threads, n);
+        List<String> results = new ArrayList<>(n);
+        if (poolSize <= 1) {
+            for (T item : items) {
+                results.add(check.apply(item));
+            }
+            return results;
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(poolSize);
+        try {
+            List<java.util.concurrent.Future<String>> futures = new ArrayList<>(n);
+            for (T item : items) {
+                futures.add(pool.submit(() -> check.apply(item)));
+            }
+            for (java.util.concurrent.Future<String> f : futures) {
+                try {
+                    results.add(f.get());
+                } catch (java.util.concurrent.ExecutionException e) {
+                    Throwable cause = e.getCause();
+                    if (cause instanceof RuntimeException re) throw re;
+                    if (cause instanceof Error err) throw err;
+                    throw new IllegalStateException(cause);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("interrupted while checking the modules for changes", e);
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        return results;
+    }
+
+    private static Set<String> computeRebuildSet(List<ModuleBuild> modules, int threads) {
         Map<String, List<ModuleBuild>> dependents = new HashMap<>();
         for (ModuleBuild m : modules) {
             for (ModuleBuild dep : m.getDependencies()) {
@@ -761,8 +803,10 @@ public class BuildOrchestrator {
         Set<String> willRebuild = new LinkedHashSet<>();
         java.util.LinkedList<String> queue = new java.util.LinkedList<>();
         boolean explain = System.getProperty("qraven.explain-rebuild") != null;
-        for (ModuleBuild m : modules) {
-            String reason = m.changedSourcesReason();
+        List<String> reasons = checkInParallel(modules, ModuleBuild::changedSourcesReason, threads);
+        for (int i = 0; i < modules.size(); i++) {
+            ModuleBuild m = modules.get(i);
+            String reason = reasons.get(i);
             if (reason != null) {
                 if (explain) {
                     System.out.println("[incremental] " + m.artifactId() + ": " + reason);
