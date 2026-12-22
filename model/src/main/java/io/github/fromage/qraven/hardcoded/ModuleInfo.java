@@ -248,6 +248,7 @@ public class ModuleInfo {
 
     /** Plugin dependencies, as groupId:artifactId:version, of the exec-maven-plugin source generators. */
     public List<String> getGeneratorPluginDependencies() { return generatorPluginDependencies; }
+    public void setGeneratorPluginDependencies(List<String> v) { this.generatorPluginDependencies = v; }
 
     /** Classpath of the source generators' plugin dependencies. */
     public List<String> getGeneratorClasspath() { return generatorClasspath; }
@@ -255,6 +256,7 @@ public class ModuleInfo {
 
     /** Source roots added by build-helper-maven-plugin:add-source; may contain ${project.build.directory}. */
     public List<String> getAddedSourceDirs() { return addedSourceDirs; }
+    public void setAddedSourceDirs(List<String> v) { this.addedSourceDirs = v; }
 
     /** Name of the file under target/classes to publish as a "properties" artifact, or null. */
     public Map<String, String> getPlatformDescriptor() { return platformDescriptor; }
@@ -357,6 +359,7 @@ public class ModuleInfo {
     public void setTestJarReactorDependencies(List<String> testJarReactorDependencies) { this.testJarReactorDependencies = testJarReactorDependencies; }
 
     public Map<String, Set<String>> getReactorDependencyExclusions() { return reactorDependencyExclusions; }
+    public void setReactorDependencyExclusions(Map<String, Set<String>> v) { this.reactorDependencyExclusions = v; }
     public void addReactorDependencyExclusion(String depArtifactId, String excludedArtifactId) {
         reactorDependencyExclusions.computeIfAbsent(depArtifactId, k -> new LinkedHashSet<>()).add(excludedArtifactId);
     }

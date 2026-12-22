@@ -17,6 +17,12 @@ Prerequisites: `mvn install -DskipTests` from the repo root (installs the parent
 The tests do not read or write the real `~/.m2` or the real home directory. Before any test class is loaded, `TestEnv` (started by `TestEnvListener`) points `user.home` of the test JVM at `tests/target/test-home`, emptied first, and fills `test-home/.m2/repository` with hard links to the files of the repository Maven runs with (so that dependencies are not downloaded again), except `com/test`, where the tests install what they build, which therefore starts empty and never reaches the real repository. `maven.repo.local` is cleared in the test JVM, so that the private repository is the local repository. Every JVM a test starts gets `TestEnv.HOME_ARG`. Tests that build a project of `test-projects/` build a copy made by `TestProjects.copy`, so that no `target/` or modification time is left in the fixtures. Tests do not depend on their order: it can be shuffled with
 `-Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer\$Random -Djunit.jupiter.testmethod.order.default=org.junit.jupiter.api.MethodOrderer\$Random -Djunit.jupiter.execution.order.random.seed=<n>`.
 
+## State codec
+
+The generation state (`state.cbor`) is encoded and decoded by hand-written code (`ModuleStateCodec`). `ReflectiveStateOracle` is the reflective codec it replaced, kept unchanged as the reference: `StateStoreGoldenTest` checks that both write the same bytes and that the new decoder reads what the old encoder wrote, `StateStoreCorruptionTest` that unusable states fail the same way, and `StateCodecCoverageTest` fills every field of `ModuleInfo` and of every record reachable from it by reflection, so that a field or component added without updating the codec fails the build. When one is added, update `ModuleStateCodec` (and nothing else: the schema hash follows the structure).
+
+`bench/StateCodecBench.java` times `StateStore.write` and the decoding of all modules on a real state (not run by Maven or CI); how to run it is in its header.
+
 ## Test Classes
 
 The tables below list the original core classes and projects with their original test counts, which are no longer current; see `tests/src/test/java` and `test-projects/` for the full list.
