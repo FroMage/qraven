@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 public class LocalRepoModelResolver implements ModelResolver {
 
@@ -21,6 +22,7 @@ public class LocalRepoModelResolver implements ModelResolver {
     /** Keyed by {@code g:a:v}, or by {@code g:a} (any version) when the reactor pom's version is not a literal. */
     private final Map<String, Path> reactorPoms;
     private final Consumer<Path> onResolved;
+    private final Function<Path, ModelSource> sourceFactory;
 
     public LocalRepoModelResolver(Path localRepoDir, DependencyResolver resolver) {
         this(localRepoDir, resolver, Map.of());
@@ -34,6 +36,14 @@ public class LocalRepoModelResolver implements ModelResolver {
     /** {@code onResolved} is told about every pom file this resolver hands out (parents, imported BOMs). */
     public LocalRepoModelResolver(Path localRepoDir, DependencyResolver resolver,
                                    Map<String, Path> reactorPoms, Consumer<Path> onResolved) {
+        this(localRepoDir, resolver, reactorPoms, onResolved, pom -> new FileModelSource(pom.toFile()));
+    }
+
+    /** {@code sourceFactory} makes the source the builder reads a resolved pom from. */
+    public LocalRepoModelResolver(Path localRepoDir, DependencyResolver resolver,
+                                   Map<String, Path> reactorPoms, Consumer<Path> onResolved,
+                                   Function<Path, ModelSource> sourceFactory) {
+        this.sourceFactory = sourceFactory;
         this.localRepoDir = localRepoDir;
         this.resolver = resolver;
         this.reactorPoms = reactorPoms;
@@ -44,7 +54,7 @@ public class LocalRepoModelResolver implements ModelResolver {
         if (onResolved != null) {
             onResolved.accept(pom);
         }
-        return new FileModelSource(pom.toFile());
+        return sourceFactory.apply(pom);
     }
 
     @Override
@@ -97,6 +107,6 @@ public class LocalRepoModelResolver implements ModelResolver {
 
     @Override
     public ModelResolver newCopy() {
-        return new LocalRepoModelResolver(localRepoDir, resolver, reactorPoms, onResolved);
+        return new LocalRepoModelResolver(localRepoDir, resolver, reactorPoms, onResolved, sourceFactory);
     }
 }
