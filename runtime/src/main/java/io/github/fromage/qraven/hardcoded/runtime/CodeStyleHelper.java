@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -479,6 +480,9 @@ public class CodeStyleHelper {
      */
     volatile long racyWindowMillis = 1000;
 
+    /** The wall clock of the racy-timestamp rule above; tests replace it to be independent of the real time. */
+    volatile LongSupplier clock = System::currentTimeMillis;
+
     /**
      * Formats the Java files under {@code sourceDir} (Eclipse JDT) and sorts their imports when asked, skipping
      * the files that {@code cacheFile} records as already processed under the current configuration. The build
@@ -577,7 +581,7 @@ public class CodeStyleHelper {
                 || !after.lastModifiedTime().equals(before.lastModifiedTime()))) {
             return;
         }
-        if (after.lastModifiedTime().toMillis() > System.currentTimeMillis() - racyWindowMillis) {
+        if (after.lastModifiedTime().toMillis() > clock.getAsLong() - racyWindowMillis) {
             return;
         }
         cache.record(rel, after);

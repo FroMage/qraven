@@ -40,6 +40,8 @@ class FormatSkipCacheTest {
     private static final String FORMATTED = "package com.test;\n\npublic class %s {\n    void method() {\n    }\n}\n";
     private static final FileTime OLD = FileTime.fromMillis(1_600_000_000_000L);
 
+    private static final long FAR_FUTURE = 4_000_000_000_000L;
+
     private static String jdtClasspath;
 
     @BeforeAll
@@ -60,7 +62,7 @@ class FormatSkipCacheTest {
     /** A new helper per run, as every build is a new JVM. */
     private static CodeStyleHelper helper(Path root, String classpath) {
         CodeStyleHelper h = new CodeStyleHelper(root, classpath, null);
-        h.racyWindowMillis = 0;
+        h.clock = () -> FAR_FUTURE; // nothing is racy, whatever the real time and the mtime of a rewrite
         return h;
     }
 
@@ -160,19 +162,34 @@ class FormatSkipCacheTest {
         assertThat(Files.readAllLines(cache)).hasSize(3); // magic, key, A
     }
 
+    /**
+     * The racy-timestamp rule with its default window, on a clock the test sets: independent of the real time and of
+     * how long the formatter takes to start.
+     */
     @Test
-    void aRecentlyModifiedFileIsNotRecordedByDefault(@TempDir Path root, @TempDir Path src) throws IOException {
+    void aFileModifiedWithinTheDefaultWindowIsNotRecordedAndAnOlderOneIs(@TempDir Path root, @TempDir Path src)
+            throws IOException {
         project(root, "80");
         Path cache = root.resolve("target/qraven/cache.txt");
-        Path file = src.resolve("A.java");
-        Files.writeString(file, FORMATTED.formatted("A")); // modified just now
-        for (int i = 0; i < 2; i++) {
-            CodeStyleHelper h = new CodeStyleHelper(root, jdtClasspath, null); // default window
-            try {
-                assertThat(h.formatJavaFiles(cache, false, src)).isEqualTo(new CodeStyleHelper.FormatResult(1, 0, 0));
-            } finally {
-                h.close();
+        long mtime = 1_700_000_000_000L;
+        write(src, "A.java", FORMATTED.formatted("A"), FileTime.fromMillis(mtime));
+        for (long now : new long[] {mtime + 100, mtime + 999}) { // within the 1 s window
+            for (int i = 0; i < 2; i++) {
+                assertThat(runAt(root, cache, src, now)).isEqualTo(new CodeStyleHelper.FormatResult(1, 0, 0));
             }
+        }
+        // as old as the window: recorded by the first run, skipped by the second
+        assertThat(runAt(root, cache, src, mtime + 1000)).isEqualTo(new CodeStyleHelper.FormatResult(1, 0, 0));
+        assertThat(runAt(root, cache, src, mtime + 5000)).isEqualTo(new CodeStyleHelper.FormatResult(1, 1, 0));
+    }
+
+    private static CodeStyleHelper.FormatResult runAt(Path root, Path cache, Path src, long now) {
+        CodeStyleHelper h = new CodeStyleHelper(root, jdtClasspath, null); // default window
+        h.clock = () -> now;
+        try {
+            return h.formatJavaFiles(cache, false, src);
+        } finally {
+            h.close();
         }
     }
 
@@ -349,7 +366,7 @@ class FormatSkipCacheTest {
         Path file = write(src, "T.kt", "package   t\nfun   f( ) = 1\n", OLD);
         for (int i = 0; i < 3; i++) {
             CodeStyleHelper h = new CodeStyleHelper(root, null, classpath);
-            h.racyWindowMillis = 0;
+            h.clock = () -> FAR_FUTURE;
             try {
                 CodeStyleHelper.FormatResult r = h.formatKotlinFiles(cache, src);
                 assertThat(r).isEqualTo(i == 0 ? new CodeStyleHelper.FormatResult(1, 0, 1)
