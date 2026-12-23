@@ -159,7 +159,7 @@ class PomParserTest {
         void childrenAreBuiltAfterTheirReactorParent() {
             for (String childId : List.of("core", "util", "app")) {
                 assertThat(findModule(modules, childId).getBuildOrderReactorDependencies())
-                        .as("build order of %s", childId).contains("multi-module-parent");
+                        .as("build order of %s", childId).contains("com.test:multi-module-parent");
             }
             assertThat(findModule(modules, "multi-module-parent").getBuildOrderReactorDependencies())
                     .isEmpty();
@@ -203,13 +203,13 @@ class PomParserTest {
         @Test
         void utilDependsOnCore() {
             ModuleInfo util = findModule(modules, "util");
-            assertThat(util.getReactorDependencies()).containsExactly("core");
+            assertThat(util.getReactorDependencies()).containsExactly("com.test:core");
         }
 
         @Test
         void appDependsOnUtil() {
             ModuleInfo app = findModule(modules, "app");
-            assertThat(app.getReactorDependencies()).contains("util");
+            assertThat(app.getReactorDependencies()).contains("com.test:util");
         }
 
         @Test
@@ -592,19 +592,19 @@ class PomParserTest {
         @Test
         void appDependsOnLib() {
             ModuleInfo app = findModule(modules, "app");
-            assertThat(app.getReactorDependencies()).contains("lib");
+            assertThat(app.getReactorDependencies()).contains("com.test:lib");
         }
 
         @Test
         void appHasTestReactorDep() {
             ModuleInfo app = findModule(modules, "app");
-            assertThat(app.getTestReactorDependencies()).contains("lib-testutils");
+            assertThat(app.getTestReactorDependencies()).contains("com.test:lib-testutils");
         }
 
         @Test
         void libTestutilsDependsOnLib() {
             ModuleInfo utils = findModule(modules, "lib-testutils");
-            assertThat(utils.getReactorDependencies()).contains("lib");
+            assertThat(utils.getReactorDependencies()).contains("com.test:lib");
         }
     }
 
@@ -621,14 +621,14 @@ class PomParserTest {
         @Test
         void reactorModuleUsedByAPluginIsBuiltBeforeTheModuleUsingIt() {
             ModuleInfo app = findModule(modules, "plugin-dependency-app");
-            assertThat(app.getBuildOrderReactorDependencies()).contains("plugin-dependency-rules");
-            assertThat(app.getReactorDependencies()).doesNotContain("plugin-dependency-rules");
+            assertThat(app.getBuildOrderReactorDependencies()).contains("com.test:plugin-dependency-rules");
+            assertThat(app.getReactorDependencies()).doesNotContain("com.test:plugin-dependency-rules");
         }
 
         @Test
         void aModuleIsNotBuiltAfterItself() {
             assertThat(findModule(modules, "plugin-dependency-rules").getBuildOrderReactorDependencies())
-                    .doesNotContain("plugin-dependency-rules");
+                    .doesNotContain("com.test:plugin-dependency-rules");
         }
     }
 
@@ -647,7 +647,7 @@ class PomParserTest {
             ModuleInfo app = findModule(modules, "app");
             // lib (the pom-type dependency), and the reactor parent: both only order the build.
             assertThat(app.getBuildOrderReactorDependencies())
-                    .containsExactlyInAnyOrder("lib", "pom-type-dependency-parent");
+                    .containsExactlyInAnyOrder("com.test:lib", "com.test:pom-type-dependency-parent");
         }
 
         @Test
@@ -676,13 +676,13 @@ class PomParserTest {
         @Test
         void consumerDependsOnBase() {
             ModuleInfo consumer = findModule(modules, "consumer");
-            assertThat(consumer.getReactorDependencies()).contains("base");
+            assertThat(consumer.getReactorDependencies()).contains("com.test:base");
         }
 
         @Test
         void consumerHasTestJarDep() {
             ModuleInfo consumer = findModule(modules, "consumer");
-            assertThat(consumer.getTestJarReactorDependencies()).contains("base");
+            assertThat(consumer.getTestJarReactorDependencies()).contains("com.test:base");
         }
 
         @Test
@@ -728,9 +728,9 @@ class PomParserTest {
         /** The former algorithm, verbatim apart from taking the module list explicitly. */
         static List<String> legacyExpand(List<String> declared, List<ModuleInfo> modules,
                                          DependencyResolver resolver) {
-            Map<String, ModuleInfo> byArtifactId = new java.util.LinkedHashMap<>();
+            Map<String, ModuleInfo> byKey = new java.util.LinkedHashMap<>();
             for (ModuleInfo m : modules) {
-                byArtifactId.put(m.getArtifactId(), m);
+                byKey.put(m.getKey(), m);
             }
             List<String> expanded = new java.util.ArrayList<>();
             for (String path : declared) {
@@ -744,7 +744,7 @@ class PomParserTest {
                             }
                         }
                         for (String depId : m.getReactorDependencies()) {
-                            ModuleInfo dep = byArtifactId.get(depId);
+                            ModuleInfo dep = byKey.get(depId);
                             if (dep != null) {
                                 String depPath = resolver.expectedArtifactPath(dep.getGroupId(), dep.getArtifactId(), dep.getVersion());
                                 if (!expanded.contains(depPath) && !declared.contains(depPath)) {
@@ -848,7 +848,7 @@ class PomParserTest {
         @Test
         void appDependsOnProcessor() {
             ModuleInfo app = findModule(modules, "ap-app");
-            assertThat(app.getReactorDependencies()).contains("test-processor");
+            assertThat(app.getReactorDependencies()).contains("com.test:test-processor");
         }
     }
 
@@ -932,7 +932,7 @@ class PomParserTest {
         @Test
         void deploymentDependsOnRuntime() {
             ModuleInfo deployment = findModule(modules, "fake-extension-deployment");
-            assertThat(deployment.getReactorDependencies()).contains("fake-extension");
+            assertThat(deployment.getReactorDependencies()).contains("com.test.ext:fake-extension");
         }
 
         @Test
@@ -1001,7 +1001,7 @@ class PomParserTest {
         @Test
         void mixedDependsOnLib() {
             ModuleInfo mixed = findModule(modules, "kotlin-mixed");
-            assertThat(mixed.getReactorDependencies()).contains("kotlin-lib");
+            assertThat(mixed.getReactorDependencies()).contains("com.test:kotlin-lib");
         }
 
         @Test
@@ -1120,20 +1120,20 @@ class PomParserTest {
         @Test
         void libHasOptionalLibAsReactorDep() {
             ModuleInfo lib = findModule(modules, "lib");
-            assertThat(lib.getReactorDependencies()).contains("optional-lib");
+            assertThat(lib.getReactorDependencies()).contains("com.test:optional-lib");
         }
 
         @Test
         void libMarksOptionalLibAsOptional() {
             ModuleInfo lib = findModule(modules, "lib");
-            assertThat(lib.getOptionalReactorDependencies()).contains("optional-lib");
+            assertThat(lib.getOptionalReactorDependencies()).contains("com.test:optional-lib");
         }
 
         @Test
         void appDoesNotHaveOptionalLibAsReactorDep() {
             ModuleInfo app = findModule(modules, "app");
-            assertThat(app.getReactorDependencies()).contains("lib");
-            assertThat(app.getReactorDependencies()).doesNotContain("optional-lib");
+            assertThat(app.getReactorDependencies()).contains("com.test:lib");
+            assertThat(app.getReactorDependencies()).doesNotContain("com.test:optional-lib");
         }
 
         @Test
@@ -1271,7 +1271,7 @@ class PomParserTest {
             assertThat(app.getGeneratorClasspath().get(0))
                     .endsWith("/com/test/exec-generator-maker/1.0.0/exec-generator-maker-1.0.0.jar");
             // it is not a dependency of the app, so it must not leak on its compile classpath
-            assertThat(app.getReactorDependencies()).doesNotContain(maker.getArtifactId());
+            assertThat(app.getReactorDependencies()).doesNotContain(maker.getKey());
             assertThat(app.getCompileClasspath()).noneMatch(p -> p.contains("exec-generator-maker"));
         }
 

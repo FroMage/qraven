@@ -185,10 +185,10 @@ public class BuildFileGenerator {
 
         Map<String, String> rv = new HashMap<>();
         for (ModuleInfo m : modules) {
-            rv.put(m.getGroupId() + ":" + m.getArtifactId(), m.getVersion());
+            rv.put(m.getKey(), m.getVersion());
         }
         for (ModuleInfo m : preBuiltModules) {
-            rv.put(m.getGroupId() + ":" + m.getArtifactId(), m.getVersion());
+            rv.put(m.getKey(), m.getVersion());
         }
         this.reactorVersions = rv;
 
@@ -272,7 +272,7 @@ public class BuildFileGenerator {
         sb.append("                System.out.println(\"  -h, --help                Show this help message and exit\");\n");
         sb.append("                System.out.println(\"  -p, --project <path>      Project root directory (default: current directory)\");\n");
         sb.append("                System.out.println(\"  -t, --threads <n>         Thread count for parallel compilation (default: available CPUs)\");\n");
-        sb.append("                System.out.println(\"  -pl, --projects <list>    Comma-separated list of module artifactIds to build\");\n");
+        sb.append("                System.out.println(\"  -pl, --projects <list>    Comma-separated list of modules to build (artifactId, or groupId:artifactId when several modules share an artifactId)\");\n");
         sb.append("                System.out.println(\"  -am, --also-make          Build dependencies of modules specified by -pl\");\n");
         sb.append("                System.out.println(\"  -i, --incremental         Only rebuild modules with changed sources\");\n");
         sb.append("                System.out.println(\"      --no-format           Don't format sources, sort imports or check banned dependencies (same as -Dno-format)\");\n");
@@ -369,7 +369,7 @@ public class BuildFileGenerator {
         List<String> chunks = new ArrayList<>();
         StringBuilder chunk = new StringBuilder();
         for (ModuleInfo m : modules) {
-            String id = m.getGroupId() + ":" + m.getArtifactId();
+            String id = m.getKey();
             if (chunk.length() + id.length() > 20_000) {
                 chunks.add(quote(chunk.toString()));
                 chunk.setLength(0);

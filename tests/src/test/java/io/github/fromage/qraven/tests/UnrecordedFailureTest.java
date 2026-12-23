@@ -47,7 +47,7 @@ class UnrecordedFailureTest {
         broken.withTestModuleDeps("dep");
         List<ModuleBuild> modules = List.of(dep, broken);
         Map<String, ModuleBuild> byId = new LinkedHashMap<>();
-        modules.forEach(m -> byId.put(m.artifactId(), m));
+        modules.forEach(m -> byId.put(m.key(), m));
         BuildOrchestrator.wireDependencies(modules, byId);
         dep.markPreBuilt();
         return modules;

@@ -398,10 +398,10 @@ public class QravenCli {
                 needsBootstrapRun = true;
 
                 Set<String> bootstrapIds = bootstrapModules.stream()
-                        .map(ModuleInfo::getArtifactId)
+                        .map(ModuleInfo::getKey)
                         .collect(Collectors.toSet());
                 List<ModuleInfo> mainModules = modules.stream()
-                        .filter(m -> !bootstrapIds.contains(m.getArtifactId()))
+                        .filter(m -> !bootstrapIds.contains(m.getKey()))
                         .toList();
 
                 System.out.println();
@@ -581,16 +581,31 @@ public class QravenCli {
         try (var input = Files.newInputStream(runtimePom)) {
             Model model = new MavenXpp3Reader().read(input);
             for (org.apache.maven.model.Dependency dep : model.getDependencies()) {
-                seedIds.add(dep.getArtifactId());
+                String groupId = dep.getGroupId();
+                if ("${project.groupId}".equals(groupId) || "${pom.groupId}".equals(groupId)
+                        || "${groupId}".equals(groupId)) {
+                    groupId = RUNTIME_GROUP_ID;
+                }
+                seedIds.add(groupId + ":" + dep.getArtifactId());
             }
         } catch (Exception e) {
             return List.of();
         }
+        return bootstrapClosure(allModules, seedIds);
+    }
 
-        Map<String, ModuleInfo> moduleMap = allModules.stream()
-                .collect(Collectors.toMap(ModuleInfo::getArtifactId, m -> m, (a, b) -> a));
+    /**
+     * The reactor modules among {@code seedKeys} ({@code groupId:artifactId}) and everything they need to be built
+     * first: their reactor dependencies and parents, transitively, in reactor order. Modules are identified by
+     * groupId and artifactId, so two modules with the same artifactId under different groups are told apart.
+     */
+    public static List<ModuleInfo> bootstrapClosure(List<ModuleInfo> allModules, Set<String> seedKeys) {
+        Map<String, ModuleInfo> moduleMap = new java.util.HashMap<>(allModules.size() * 2);
+        for (ModuleInfo m : allModules) {
+            moduleMap.putIfAbsent(m.getKey(), m);
+        }
 
-        Set<String> reactorSeeds = seedIds.stream()
+        Set<String> reactorSeeds = seedKeys.stream()
                 .filter(moduleMap::containsKey)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         if (reactorSeeds.isEmpty()) {
@@ -609,13 +624,14 @@ public class QravenCli {
                     queue.add(dep);
                 }
             }
-            if (module.getParentArtifactId() != null && !visited.contains(module.getParentArtifactId())) {
-                queue.add(module.getParentArtifactId());
+            String parentKey = module.getParentKey();
+            if (parentKey != null && !visited.contains(parentKey)) {
+                queue.add(parentKey);
             }
         }
 
         return allModules.stream()
-                .filter(m -> visited.contains(m.getArtifactId()))
+                .filter(m -> visited.contains(m.getKey()))
                 .toList();
     }
 
@@ -818,7 +834,7 @@ public class QravenCli {
                   --no-build, -nb           Skip build execution (generate only)
                   --quickly                 Skip tests and quarkus-build (default for Quarkus projects)
                   --no-quickly              Disable auto-quickly for Quarkus projects
-                  -pl, --projects <list>    Comma-separated list of module artifactIds to build
+                  -pl, --projects <list>    Comma-separated list of modules to build (artifactId, or groupId:artifactId when several modules share an artifactId)
                   -am, --also-make          Build dependencies of modules specified by -pl
                   -i, --incremental         Only rebuild modules with changed sources, and when poms changed,
                                             only regenerate the modules they affect (falls back to a full

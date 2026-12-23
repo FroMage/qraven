@@ -148,6 +148,25 @@ class DataModuleBuildTest {
     }
 
     @Test
+    void theKeyIsTheGroupAndTheArtifact() {
+        assertThat(of(module()).key()).isEqualTo("com.test:demo");
+        assertThat(module().getKey()).isEqualTo("com.test:demo");
+    }
+
+    @Test
+    void theKeyFollowsTheCoordinates() {
+        ModuleInfo m = module();
+        assertThat(m.getKey()).isEqualTo("com.test:demo");
+        m.setGroupId("com.other");
+        m.setArtifactId("renamed");
+        m.setParentGroupId("com.parent");
+        m.setParentArtifactId("root");
+        assertThat(m.getKey()).isEqualTo("com.other:renamed");
+        assertThat(m.getParentKey()).isEqualTo("com.parent:root");
+        assertThat(module().getParentKey()).isNull();
+    }
+
+    @Test
     void dependenciesAreCarriedOverInTheirOrder() {
         ModuleInfo m = module();
         m.getReactorDependencies().addAll(List.of("b", "a"));

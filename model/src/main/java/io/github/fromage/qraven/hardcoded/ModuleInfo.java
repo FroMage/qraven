@@ -20,6 +20,7 @@ public class ModuleInfo {
     private List<String> annotationProcessorPaths = new ArrayList<>();
     private List<String> compilerArgs = new ArrayList<>();
     private List<String> testCompilerArgs = new ArrayList<>();
+    /** The {@link #getKey() keys} (groupId:artifactId) of the reactor modules this one depends on. */
     private List<String> reactorDependencies = new ArrayList<>();
     private boolean hasJavaSources;
     private boolean hasKotlinSources;
@@ -105,6 +106,9 @@ public class ModuleInfo {
     private String kotlinApiVersion;
     private String parentGroupId;
     private String parentArtifactId;
+    /** Derived from the coordinates, so not part of the persisted state. */
+    private transient String key;
+    private transient String parentKey;
     private String projectName;
     private String projectDescription;
     /** The {@code prerequisites/maven} of the pom, the Maven version a maven-plugin requires. */
@@ -167,10 +171,32 @@ public class ModuleInfo {
     public void setDeclaredAnnotationProcessorPaths(List<String> v) { this.declaredAnnotationProcessorPaths = v; }
 
     public String getGroupId() { return groupId; }
-    public void setGroupId(String groupId) { this.groupId = groupId; }
+    public void setGroupId(String groupId) { this.groupId = groupId; this.key = null; }
 
     public String getArtifactId() { return artifactId; }
-    public void setArtifactId(String artifactId) { this.artifactId = artifactId; }
+    public void setArtifactId(String artifactId) { this.artifactId = artifactId; this.key = null; }
+
+    /**
+     * The identity of this module in the reactor, {@code groupId:artifactId}: the artifactId alone is not unique
+     * (two groups can each have a module of that name), so every reactor graph (dependencies, parent, build
+     * order, rebuild set) is keyed by this. Computed once, not persisted (derived from the two fields).
+     */
+    public String getKey() {
+        String k = key;
+        if (k == null) {
+            key = k = groupId + ":" + artifactId;
+        }
+        return k;
+    }
+
+    /** The {@link #getKey() key} of the parent, or null if there is no parent. */
+    public String getParentKey() {
+        String k = parentKey;
+        if (k == null && parentArtifactId != null) {
+            parentKey = k = parentGroupId + ":" + parentArtifactId;
+        }
+        return k;
+    }
 
     public String getVersion() { return version; }
     public void setVersion(String version) { this.version = version; }
@@ -360,11 +386,12 @@ public class ModuleInfo {
 
     public Map<String, Set<String>> getReactorDependencyExclusions() { return reactorDependencyExclusions; }
     public void setReactorDependencyExclusions(Map<String, Set<String>> v) { this.reactorDependencyExclusions = v; }
-    public void addReactorDependencyExclusion(String depArtifactId, String excludedArtifactId) {
-        reactorDependencyExclusions.computeIfAbsent(depArtifactId, k -> new LinkedHashSet<>()).add(excludedArtifactId);
+    /** Both are module keys (groupId:artifactId). */
+    public void addReactorDependencyExclusion(String depKey, String excludedKey) {
+        reactorDependencyExclusions.computeIfAbsent(depKey, k -> new LinkedHashSet<>()).add(excludedKey);
     }
-    public Set<String> getReactorDependencyExclusionsFor(String depArtifactId) {
-        return reactorDependencyExclusions.getOrDefault(depArtifactId, Set.of());
+    public Set<String> getReactorDependencyExclusionsFor(String depKey) {
+        return reactorDependencyExclusions.getOrDefault(depKey, Set.of());
     }
 
     public boolean isApCacheable() { return apCacheable; }
@@ -425,10 +452,10 @@ public class ModuleInfo {
     public void setKotlinPluginOptions(List<String> v) { this.kotlinPluginOptions = v; }
 
     public String getParentGroupId() { return parentGroupId; }
-    public void setParentGroupId(String parentGroupId) { this.parentGroupId = parentGroupId; }
+    public void setParentGroupId(String parentGroupId) { this.parentGroupId = parentGroupId; this.parentKey = null; }
 
     public String getParentArtifactId() { return parentArtifactId; }
-    public void setParentArtifactId(String parentArtifactId) { this.parentArtifactId = parentArtifactId; }
+    public void setParentArtifactId(String parentArtifactId) { this.parentArtifactId = parentArtifactId; this.parentKey = null; }
 
     public String getProjectName() { return projectName; }
     public void setProjectName(String projectName) { this.projectName = projectName; }

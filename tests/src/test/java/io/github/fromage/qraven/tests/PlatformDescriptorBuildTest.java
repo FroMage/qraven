@@ -88,7 +88,7 @@ class PlatformDescriptorBuildTest {
                 .containsEntry("quarkusCoreVersion", "3.0.0");
         assertThat(GeneratedModules.module(outputDir, "ext-a").platformDescriptor()).isEmpty();
         // the extensions' jars and the BOM are what the descriptor is made of, so they are built first
-        assertThat(descriptor.buildOrderModuleDependencyIds()).contains("ext-a", "ext-b", "test-bom");
+        assertThat(descriptor.buildOrderModuleDependencyIds()).contains("com.test.desc:ext-a", "com.test.desc:ext-b", "com.test.desc:test-bom");
     }
 
     @Test

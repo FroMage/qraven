@@ -178,6 +178,21 @@ class IncrementalGenerationTest {
     }
 
     @Test
+    void editingAModuleOfASharedArtifactId_recomputesOnlyThatModule(@TempDir Path tmp) throws Exception {
+        // two modules are named common (com.test.one and com.test.two): the graph tells them apart
+        String output = check("same-artifact-id", tmp, p -> addDependency(p.resolve("two-common/pom.xml"), OPENTEST4J));
+
+        assertThat(output).contains("Incremental generation: 1 of 5 modules recomputed (com.test.two:common)");
+    }
+
+    @Test
+    void editingTheOtherModuleOfASharedArtifactId_recomputesOnlyThatOne(@TempDir Path tmp) throws Exception {
+        String output = check("same-artifact-id", tmp, p -> addDependency(p.resolve("one-common/pom.xml"), OPENTEST4J));
+
+        assertThat(output).contains("Incremental generation: 1 of 5 modules recomputed (com.test.one:common)");
+    }
+
+    @Test
     void anIncrementalGenerationReportsItsProgressAndHowLongItTook(@TempDir Path tmp) throws Exception {
         String output = check("multi-module", tmp, p -> addDependency(p.resolve("util/pom.xml"), OPENTEST4J));
 

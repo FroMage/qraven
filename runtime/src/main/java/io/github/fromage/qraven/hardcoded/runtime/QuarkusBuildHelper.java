@@ -360,10 +360,10 @@ public class QuarkusBuildHelper {
             ApplicationModelBuilder modelBuilder, Set<String> visited) throws Exception {
         List<String> optionalDepIds = module.optionalModuleDependencyIds();
         for (ModuleBuild dep : reactorDeps) {
-            if (!visited.add(dep.artifactId())) continue;
+            if (!visited.add(dep.key())) continue;
             if (!"jar".equals(dep.packaging())) continue;
             if (!dep.mainBuildSucceeded) continue;
-            if (optionalDepIds.contains(dep.artifactId())) continue;
+            if (optionalDepIds.contains(dep.key())) continue;
 
             ArtifactKey key = ArtifactKey.of(dep.groupId(), dep.artifactId(), "", "jar");
             if (!modelBuilder.hasDependency(key)) {

@@ -98,6 +98,20 @@ public abstract class ModuleBuild {
 
     public abstract String groupId();
     public abstract String artifactId();
+
+    private String key;
+
+    /**
+     * The identity of this module in the reactor, {@code groupId:artifactId}: the artifactId alone is not unique, so
+     * the module dependency ids, the build order and the rebuild set are all keyed by this.
+     */
+    public String key() {
+        String k = key;
+        if (k == null) {
+            key = k = groupId() + ":" + artifactId();
+        }
+        return k;
+    }
     public abstract String version();
     public abstract String packaging();
     public abstract Path baseDir();
@@ -138,6 +152,7 @@ public abstract class ModuleBuild {
     public abstract List<String> compilerArgs();
     /** The compiler arguments for the test sources, which can differ from the main ones (see the compiler plugin's executions). */
     public List<String> testCompilerArgs() { return compilerArgs(); }
+    /** The {@link #key() keys} of the reactor modules this one depends on (as do the other {@code *ModuleDependencyIds}). */
     public abstract List<String> moduleDependencyIds();
     public abstract List<String> optionalModuleDependencyIds();
     public abstract boolean hasExtensionPlugin();
@@ -866,7 +881,7 @@ public abstract class ModuleBuild {
                 testCp.addAll(resolvePaths(testCompileClasspath()));
                 Set<String> testVisited = new HashSet<>(added);
                 for (ModuleBuild testDep : testDependencies) {
-                    if (testVisited.add(testDep.artifactId())) {
+                    if (testVisited.add(testDep.key())) {
                         if (testDep.mainBuildSucceeded && !"pom".equals(testDep.packaging())) {
                             Path jar = testDep.jarFile();
                             if (Files.exists(jar)) {
@@ -1049,13 +1064,13 @@ public abstract class ModuleBuild {
         // keep the first version, like Maven's nearest-wins mediation.
         Set<String> seenKeys = ClasspathKeys.keysOf(classpath);
         for (ModuleBuild dep : module.getDependencies()) {
-            if (visited.contains(dep.artifactId())) {
+            if (visited.contains(dep.key())) {
                 continue;
             }
-            if (!allowedDeps.contains(dep.artifactId())) {
+            if (!allowedDeps.contains(dep.key())) {
                 continue;
             }
-            visited.add(dep.artifactId());
+            visited.add(dep.key());
             if (dep.mainBuildSucceeded && !"pom".equals(dep.packaging())) {
                 Path jar = dep.jarFile();
                 if (Files.exists(jar)) {

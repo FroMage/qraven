@@ -32,17 +32,29 @@ class StubModuleBuild extends ModuleBuild {
         this.version = version;
     }
 
+    /**
+     * The key of a dependency: an id with a colon is a module key (groupId:artifactId) already, a bare artifactId is
+     * a module of this stub's group.
+     */
+    private List<String> qualified(String... ids) {
+        List<String> keys = new ArrayList<>();
+        for (String id : ids) {
+            keys.add(id.contains(":") ? id : groupId + ":" + id);
+        }
+        return List.copyOf(keys);
+    }
+
     StubModuleBuild withModuleDeps(String... ids) {
-        this.moduleDependencyIds = List.of(ids);
+        this.moduleDependencyIds = qualified(ids);
         return this;
     }
 
     StubModuleBuild withOptionalModuleDeps(String... ids) {
-        this.optionalModuleDependencyIds = List.of(ids);
+        this.optionalModuleDependencyIds = qualified(ids);
         // Mirror real PomParser behavior: optional reactor deps are a subset
         // of moduleDependencyIds, not a separate partition
         List<String> merged = new ArrayList<>(moduleDependencyIds);
-        for (String id : ids) {
+        for (String id : qualified(ids)) {
             if (!merged.contains(id)) {
                 merged.add(id);
             }
@@ -57,12 +69,12 @@ class StubModuleBuild extends ModuleBuild {
     }
 
     StubModuleBuild withTestModuleDeps(String... ids) {
-        this.testModuleDependencyIds = List.of(ids);
+        this.testModuleDependencyIds = qualified(ids);
         return this;
     }
 
     StubModuleBuild withTestJarDeps(String... ids) {
-        this.testJarModuleDependencyIds = List.of(ids);
+        this.testJarModuleDependencyIds = qualified(ids);
         return this;
     }
 

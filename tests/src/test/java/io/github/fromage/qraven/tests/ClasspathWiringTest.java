@@ -46,7 +46,7 @@ class ClasspathWiringTest {
         List<ModuleBuild> list = List.of(modules);
         Map<String, ModuleBuild> byId = new LinkedHashMap<>();
         for (ModuleBuild m : list) {
-            byId.put(m.artifactId(), m);
+            byId.put(m.key(), m);
         }
         BuildOrchestrator.wireDependencies(list, byId);
     }
@@ -94,9 +94,12 @@ class ClasspathWiringTest {
         private Set<String> skipped(StubModuleBuild... modules) {
             Map<String, String> installPaths = new LinkedHashMap<>();
             for (StubModuleBuild m : modules) {
-                installPaths.put(installPath(m), m.artifactId());
+                installPaths.put(installPath(m), m.key());
             }
-            return BuildOrchestrator.modulesNeedingKotlin(List.of(modules), installPaths);
+            // the modules are all of one group: name them by artifactId
+            return BuildOrchestrator.modulesNeedingKotlin(List.of(modules), installPaths).stream()
+                    .map(key -> key.substring(key.indexOf(':') + 1))
+                    .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
         }
 
         @Test
