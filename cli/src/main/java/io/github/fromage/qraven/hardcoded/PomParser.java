@@ -35,6 +35,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -145,10 +146,11 @@ public class PomParser {
                 PomEntry entry = pomEntries.get(idx);
                 futures.add(executor.submit(() -> {
                     Set<Path> inputs = Collections.synchronizedSet(new LinkedHashSet<>());
-                    Model model = buildEffectiveModel(entry.pomFile, reactorPoms, inputs);
+                    Map<Path, String> readHashes = new ConcurrentHashMap<>();
+                    Model model = buildEffectiveModel(entry.pomFile, reactorPoms, inputs, readHashes);
                     if (model != null) {
                         ModuleInfo info = toModuleInfo(model, entry.baseDir);
-                        info.setInputPomHashes(inputHashes(inputs));
+                        info.setInputPomHashes(inputHashes(entry.pomFile, inputs, readHashes));
                         moduleInfos[idx] = info;
                         modelArray[idx] = model;
                     }
@@ -479,10 +481,11 @@ public class PomParser {
                         hook.accept(entry.pomFile);
                     }
                     Set<Path> inputs = Collections.synchronizedSet(new LinkedHashSet<>());
-                    Model model = buildEffectiveModel(entry.pomFile, reactorPoms, inputs);
+                    Map<Path, String> readHashes = new ConcurrentHashMap<>();
+                    Model model = buildEffectiveModel(entry.pomFile, reactorPoms, inputs, readHashes);
                     if (model != null) {
                         ModuleInfo info = toModuleInfo(model, entry.baseDir);
-                        info.setInputPomHashes(inputHashes(inputs));
+                        info.setInputPomHashes(inputHashes(entry.pomFile, inputs, readHashes));
                         fresh[slot] = info;
                         models[slot] = model;
                     }
@@ -912,20 +915,25 @@ public class PomParser {
 
     /**
      * Builds the effective model. Every pom it was built from (this one, its parents, imported BOMs) is added to
-     * {@code inputs}, since a change to any of them can change the model.
+     * {@code inputs}, since a change to any of them can change the model. The poms are read once, by the builder, and
+     * the hash of the bytes it parsed is put in {@code readHashes}.
      */
-    private Model buildEffectiveModel(Path pomFile, Map<String, Path> reactorPoms, Set<Path> inputs) {
+    private Model buildEffectiveModel(Path pomFile, Map<String, Path> reactorPoms, Set<Path> inputs,
+                                       Map<Path, String> readHashes) {
         inputs.add(pomFile.toAbsolutePath().normalize());
         try {
             DefaultModelBuildingRequest request = new DefaultModelBuildingRequest();
+            BiConsumer<Path, byte[]> onRead = (pom, bytes) -> recordRead(readHashes, pom, bytes);
             request.setPomFile(pomFile.toFile());
+            request.setModelSource(new HashingModelSource(pomFile.toFile(), onRead));
             request.setValidationLevel(ModelBuildingRequest.VALIDATION_LEVEL_MINIMAL);
             request.setProcessPlugins(true);
             request.setTwoPhaseBuilding(false);
             request.setSystemProperties(System.getProperties());
             request.setUserProperties(new Properties());
             request.setModelResolver(new LocalRepoModelResolver(localRepoDir, resolver, reactorPoms,
-                    p -> inputs.add(p.toAbsolutePath().normalize())));
+                    p -> inputs.add(p.toAbsolutePath().normalize()),
+                    p -> new HashingModelSource(p.toFile(), onRead)));
 
             ModelBuilder builder = threadLocalModelBuilder.get();
             ModelBuildingResult result = builder.build(request);
@@ -967,24 +975,73 @@ public class PomParser {
 
     private final ConcurrentHashMap<Path, String> pomHashes = new ConcurrentHashMap<>();
 
+    /** The bytes of a pom read by a model build, and their hash: the next read of the same pom is often identical. */
+    private record HashedBytes(byte[] bytes, String hash) {
+    }
+
+    private final ConcurrentHashMap<Path, HashedBytes> readPoms = new ConcurrentHashMap<>();
+
+    /** Marks a pom whose bytes differed between two reads of one model build: no real hash is equal to it. */
+    private static final String CHANGED_DURING_BUILD = "changed-during-build";
+
+    /** Test seam: called with a module's pom once its model is built, before the hashes of its input poms are taken. */
+    private volatile java.util.function.Consumer<Path> modelBuiltHook;
+
+    /** Test seam: {@code hook} is called with the module pom after its model was built, before its poms are hashed. */
+    public void setModelBuiltHook(java.util.function.Consumer<Path> hook) {
+        this.modelBuiltHook = hook;
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of().formatHex(digest.digest(bytes), 0, 16);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** A hash of a pom's content; poms are shared by many modules, so each is hashed once. */
     private String pomHash(Path pom) {
         return pomHashes.computeIfAbsent(pom, p -> {
             try {
-                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-                return java.util.HexFormat.of().formatHex(digest.digest(Files.readAllBytes(p)), 0, 16);
+                return sha256(Files.readAllBytes(p));
             } catch (IOException e) {
                 return "unreadable";
-            } catch (java.security.NoSuchAlgorithmException e) {
-                throw new IllegalStateException(e);
             }
         });
     }
 
-    private Map<String, String> inputHashes(Set<Path> inputs) {
+    /**
+     * Records the hash of the bytes a model build parsed. A parent shared by many modules is read, unchanged, by
+     * each of them: comparing the bytes is much cheaper than hashing them again.
+     */
+    private void recordRead(Map<Path, String> readHashes, Path pom, byte[] bytes) {
+        HashedBytes known = readPoms.get(pom);
+        String hash;
+        if (known != null && java.util.Arrays.equals(known.bytes(), bytes)) {
+            hash = known.hash();
+        } else {
+            hash = sha256(bytes);
+            readPoms.put(pom, new HashedBytes(bytes, hash));
+        }
+        // read twice by one build with different content: the model is derived from either, remember neither
+        readHashes.merge(pom, hash, (a, b) -> a.equals(b) ? a : CHANGED_DURING_BUILD);
+    }
+
+    /**
+     * The hashes of the input poms of a model: of the bytes the builder parsed, and only for a pom it did not read
+     * (it failed before, or it is not read through a model source) of the file as it is now.
+     */
+    private Map<String, String> inputHashes(Path modulePom, Set<Path> inputs, Map<Path, String> readHashes) {
+        var hook = modelBuiltHook;
+        if (hook != null) {
+            hook.accept(modulePom);
+        }
         Map<String, String> sorted = new java.util.TreeMap<>();
         for (Path p : inputs) {
-            sorted.put(p.toString(), pomHash(p));
+            String hash = readHashes.get(p);
+            sorted.put(p.toString(), hash != null ? hash : pomHash(p));
         }
         return new LinkedHashMap<>(sorted);
     }
