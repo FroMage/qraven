@@ -24,7 +24,7 @@ import java.util.zip.CRC32;
  */
 public final class StateStore {
 
-    public static final int FORMAT_VERSION = 2;
+    public static final int FORMAT_VERSION = 3;
 
     private StateStore() {
     }
@@ -37,7 +37,7 @@ public final class StateStore {
         List<String> ids = new ArrayList<>(modules.size());
         for (ModuleInfo module : modules) {
             records.add(ModuleStateCodec.encode(module, strings));
-            ids.add(module.getGroupId() + ":" + module.getArtifactId());
+            ids.add(module.getKey());
         }
 
         Cbor.Writer payload = new Cbor.Writer();

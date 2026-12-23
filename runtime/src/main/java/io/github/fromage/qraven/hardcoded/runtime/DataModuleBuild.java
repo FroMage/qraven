@@ -27,6 +27,7 @@ public final class DataModuleBuild extends ModuleBuild {
 
     private final String groupId;
     private final String artifactId;
+    private final String key;
     private final String version;
     private final String packaging;
     private final Path baseDir;
@@ -125,6 +126,7 @@ public final class DataModuleBuild extends ModuleBuild {
         super(runtime);
         groupId = m.getGroupId();
         artifactId = m.getArtifactId();
+        key = m.getKey();
         version = m.getVersion();
         packaging = m.getPackaging();
         baseDir = Path.of(m.getBaseDir().toString());
@@ -291,6 +293,7 @@ public final class DataModuleBuild extends ModuleBuild {
 
     @Override public String groupId() { return groupId; }
     @Override public String artifactId() { return artifactId; }
+    @Override public String key() { return key; }
     @Override public String version() { return version; }
     @Override public String packaging() { return packaging; }
     @Override public Path baseDir() { return baseDir; }

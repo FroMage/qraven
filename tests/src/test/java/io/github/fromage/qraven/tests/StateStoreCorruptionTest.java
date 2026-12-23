@@ -76,6 +76,16 @@ class StateStoreCorruptionTest {
         assertThat(read(dir, file(schema(), StateStore.FORMAT_VERSION + 1, new String[0], validRecord()))).isEmpty();
     }
 
+    /**
+     * Format 2 held the reactor dependencies as bare artifactIds, format 3 as groupId:artifactId keys: reading an
+     * old state would wire modules to the wrong ones (or to none), so it is no state and generation redoes it all.
+     */
+    @Test
+    void theFormatThatKeyedDependenciesByArtifactIdIsNoState(@TempDir Path dir) throws Exception {
+        assertThat(StateStore.FORMAT_VERSION).isGreaterThan(2);
+        assertThat(read(dir, file(schema(), 2, new String[0], validRecord()))).isEmpty();
+    }
+
     @Test
     void aTruncatedFileIsNoState(@TempDir Path dir) throws Exception {
         byte[] good = file(schema(), StateStore.FORMAT_VERSION, new String[0], validRecord());

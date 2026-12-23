@@ -100,7 +100,7 @@ Build options:
   --no-build, -nb           Skip build execution (generate only)
   --quickly                 Skip tests and quarkus-build (default for Quarkus projects)
   --no-quickly              Disable auto-quickly for Quarkus projects
-  -pl, --projects <list>    Comma-separated list of module artifactIds to build
+  -pl, --projects <list>    Comma-separated list of modules to build (artifactId, or groupId:artifactId when several modules share an artifactId)
   -am, --also-make          Build dependencies of modules specified by -pl
   -i, --incremental         Only rebuild modules with changed sources; when poms changed, also only
                             regenerate the modules they affect

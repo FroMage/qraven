@@ -101,7 +101,7 @@ class PomHashedFromParsedBytesTest {
         List<ModuleInfo> first = parser.parseProject();
         assertThat(hookCalls.get()).isEqualTo(1);
         assertThat(module(first, "b").getReactorDependencies()).as("the model is that of the pom before the edit")
-                .doesNotContain("a");
+                .doesNotContain("com.test:a");
 
         // the next run must see that the pom is not what the model was built from
         PomParser.IncrementalResult second = new PomParser(root, new DependencyResolver())
@@ -109,7 +109,7 @@ class PomHashedFromParsedBytesTest {
 
         assertThat(second.usable()).isTrue();
         assertThat(second.recomputed()).as("b changed since its model was built").containsExactly("com.test:b");
-        assertThat(module(second.modules(), "b").getReactorDependencies()).contains("a");
+        assertThat(module(second.modules(), "b").getReactorDependencies()).contains("com.test:a");
 
         // and once the model is rebuilt from the edited pom, nothing is stale any more
         PomParser.IncrementalResult third = new PomParser(root, new DependencyResolver())

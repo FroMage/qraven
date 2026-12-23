@@ -209,11 +209,11 @@ class EndToEndBuildTest {
         generator.generate(modules);
 
         var lib = GeneratedModules.module(outputDir, "lib");
-        assertThat(lib.optionalModuleDependencyIds()).containsExactly("optional-lib");
+        assertThat(lib.optionalModuleDependencyIds()).containsExactly("com.test:optional-lib");
 
         var app = GeneratedModules.module(outputDir, "app");
-        assertThat(app.optionalModuleDependencyIds()).doesNotContain("optional-lib");
-        assertThat(app.moduleDependencyIds()).doesNotContain("optional-lib");
+        assertThat(app.optionalModuleDependencyIds()).doesNotContain("com.test:optional-lib");
+        assertThat(app.moduleDependencyIds()).doesNotContain("com.test:optional-lib");
     }
 
     @Test

@@ -40,7 +40,7 @@ final class ModuleInfoFixtures {
 
     static List<Field> declaredFields() {
         return Arrays.stream(ModuleInfo.class.getDeclaredFields())
-                .filter(f -> !Modifier.isStatic(f.getModifiers())).toList();
+                .filter(f -> !Modifier.isStatic(f.getModifiers()) && !Modifier.isTransient(f.getModifiers())).toList();
     }
 
     static Object value(Type type, String name) throws Exception {

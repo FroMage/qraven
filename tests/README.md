@@ -33,6 +33,7 @@ The tables below list the original core classes and projects with their original
 | `BuildRuntimeTest` | 13 | compile (basic, flags, empty, AP, test sources, reactor deps), copyResources, copyResourcesFiltered, createJar, generateJandexIndex, install |
 | `EndToEndBuildTest` | 8 | Full pipeline (parse -> generate -> build.jar -> execute) for 7 test projects + `-pl`/`-am` filtering |
 | `BuildOrchestratorTest` | 6 | `-pl` filtering, `-am` also-make, multi-module selection, parallel threads, success reporting, transitive deps |
+| `SameArtifactIdTest` | 10 | a reactor with two modules named `common` in different groups (`test-projects/same-artifact-id`): the module graph is keyed by `groupId:artifactId`: parsed and wired dependencies, parent build order, cycle check, `-pl`/`-am`, incremental rebuild set, bootstrap detection |
 | `CliTest` | 6 | `--help`, `--version`, `--no-build`, project dir, thread count, `--force-generate` |
 | `CodeStyleHelperTest` | 5 | Import group ordering, static-first, blank line separation, code preservation, no-op |
 | `BuildFileGeneratorTest` | 4 | build.jar generation for simple/multi-module, source file counts |

@@ -81,12 +81,12 @@ public class BuildOrchestrator {
                           boolean incremental, boolean noKotlin) {
         Map<String, ModuleBuild> byId = new LinkedHashMap<>();
         for (ModuleBuild m : modules) {
-            byId.put(m.artifactId(), m);
+            byId.put(m.key(), m);
         }
 
         wireDependencies(modules, byId);
 
-        Map<String, String> installPathToArtifactId = new HashMap<>();
+        Map<String, String> installPathToKey = new HashMap<>();
         for (ModuleBuild m : modules) {
             if (!"pom".equals(m.packaging())) {
                 String installPath = LocalRepository.TOKEN + "/"
@@ -94,7 +94,7 @@ public class BuildOrchestrator {
                         + m.artifactId() + "/"
                         + m.version() + "/"
                         + m.artifactId() + "-" + m.version() + ".jar";
-                installPathToArtifactId.put(installPath, m.artifactId());
+                installPathToKey.put(installPath, m.key());
             }
         }
 
@@ -102,28 +102,28 @@ public class BuildOrchestrator {
             modules = filterProjects(modules, byId, projectsFilter, alsoMake);
             Set<String> included = new LinkedHashSet<>();
             for (ModuleBuild m : modules) {
-                included.add(m.artifactId());
+                included.add(m.key());
             }
             for (ModuleBuild m : byId.values()) {
-                if (!included.contains(m.artifactId())) {
+                if (!included.contains(m.key())) {
                     m.markPreBuilt();
                 }
             }
         }
 
         if (noKotlin) {
-            Set<String> skipped = modulesNeedingKotlin(byId.values(), installPathToArtifactId);
+            Set<String> skipped = modulesNeedingKotlin(byId.values(), installPathToKey);
             List<String> kotlinNames = new ArrayList<>();
             List<String> dependentNames = new ArrayList<>();
             for (ModuleBuild m : byId.values()) {
-                if (skipped.contains(m.artifactId())) {
+                if (skipped.contains(m.key())) {
                     m.markPreBuilt();
                     (m.hasKotlinSources() ? kotlinNames : dependentNames).add(m.artifactId());
                 }
             }
             if (!skipped.isEmpty()) {
                 modules = new ArrayList<>(modules.stream()
-                        .filter(m -> !skipped.contains(m.artifactId()))
+                        .filter(m -> !skipped.contains(m.key()))
                         .toList());
                 System.out.println("Skipping " + kotlinNames.size() + " Kotlin module(s): "
                         + String.join(", ", kotlinNames));
@@ -137,7 +137,7 @@ public class BuildOrchestrator {
         checkForCycles(modules);
         Map<String, Integer> forwardReach = computeForwardReach(modules);
         Comparator<ModuleBuild> byPriority = Comparator.comparingInt(
-                (ModuleBuild m) -> forwardReach.getOrDefault(m.artifactId(), 0)).reversed();
+                (ModuleBuild m) -> forwardReach.getOrDefault(m.key(), 0)).reversed();
         for (ModuleBuild m : modules) {
             List<ModuleBuild> sorted = new ArrayList<>(m.getDependencies());
             sorted.sort(byPriority);
@@ -145,8 +145,8 @@ public class BuildOrchestrator {
         }
         modules.sort(byPriority);
 
-        Set<String> reactorInstallPaths = new HashSet<>(installPathToArtifactId.size());
-        for (String path : installPathToArtifactId.keySet()) {
+        Set<String> reactorInstallPaths = new HashSet<>(installPathToKey.size());
+        for (String path : installPathToKey.keySet()) {
             reactorInstallPaths.add(ModuleBuild.resolvePath(path));
         }
 
@@ -171,7 +171,7 @@ public class BuildOrchestrator {
         Set<String> willRebuild = incremental ? computeRebuildSet(modules, threadCount) : null;
         if (willRebuild != null) {
             for (ModuleBuild m : modules) {
-                if (!willRebuild.contains(m.artifactId())) {
+                if (!willRebuild.contains(m.key())) {
                     m.markPreBuilt();
                 }
             }
@@ -183,7 +183,7 @@ public class BuildOrchestrator {
         if (!modules.isEmpty() && rebuildCount > 0 && !simpleMode) {
             boolean needsJavaWarmup = modules.stream()
                     .filter(m -> m.hasJavaSources() || m.hasTestJavaSources())
-                    .anyMatch(m -> willRebuild == null || willRebuild.contains(m.artifactId()));
+                    .anyMatch(m -> willRebuild == null || willRebuild.contains(m.key()));
             if (needsJavaWarmup) {
                 modules.get(0).runtime.warmupClasspath(allJars);
             }
@@ -192,7 +192,7 @@ public class BuildOrchestrator {
             // the compiler hot paths yet, making compilation much slower.
             boolean needsKotlinWarmup = modules.stream()
                     .filter(m -> m.hasKotlinSources() || m.hasTestKotlinSources())
-                    .anyMatch(m -> willRebuild == null || willRebuild.contains(m.artifactId()));
+                    .anyMatch(m -> willRebuild == null || willRebuild.contains(m.key()));
             if (needsKotlinWarmup) {
                 modules.get(0).runtime.warmupKotlin();
             }
@@ -200,7 +200,7 @@ public class BuildOrchestrator {
             // otherwise a concurrent fork can make the exec of a just-copied file fail with ETXTBSY.
             long toolsStart = System.currentTimeMillis();
             List<CodegenToolPreparer.Tool> tools = CodegenToolPreparer.collect(modules.stream()
-                    .filter(m -> willRebuild == null || willRebuild.contains(m.artifactId()))
+                    .filter(m -> willRebuild == null || willRebuild.contains(m.key()))
                     .toList());
             if (!tools.isEmpty()) {
                 int n = CodegenToolPreparer.prepare(tools,
@@ -288,7 +288,7 @@ public class BuildOrchestrator {
                 ModuleBuild toBuild = modules.get(0);
                 if (willRebuild != null) {
                     for (ModuleBuild m : modules) {
-                        if (willRebuild.contains(m.artifactId())) {
+                        if (willRebuild.contains(m.key())) {
                             toBuild = m;
                             break;
                         }
@@ -341,6 +341,7 @@ public class BuildOrchestrator {
         System.out.println("[timing] orchestrator wall clock: " + (System.currentTimeMillis() - orchestratorStart) + "ms");
         List<String> directFailures = new ArrayList<>();
         List<String> cascadeFailures = new ArrayList<>();
+        Set<ModuleBuild> directFailed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         int succeeded = 0;
         int skippedIncremental = 0;
         for (ModuleBuild m : modules) {
@@ -357,6 +358,7 @@ public class BuildOrchestrator {
                     cascadeFailures.add(m.artifactId());
                 } else {
                     directFailures.add(m.artifactId());
+                    directFailed.add(m);
                 }
             }
         }
@@ -399,7 +401,7 @@ public class BuildOrchestrator {
                         // Only direct failures are detailed: a module skipped because a dependency failed
                         // adds nothing, and is named in the cascade list below.
                         for (ModuleBuild m : modules) {
-                            if (directFailures.contains(m.artifactId())) {
+                            if (directFailed.contains(m)) {
                                 pw.println(failureReport(m));
                             }
                         }
@@ -416,7 +418,7 @@ public class BuildOrchestrator {
             String projectRoot = modules.get(0).runtime.getProjectRoot().toString() + "/";
             System.err.println();
             for (ModuleBuild m : modules) {
-                if (directFailures.contains(m.artifactId())) {
+                if (directFailed.contains(m)) {
                     printFormattedError(failureReport(m), projectRoot);
                 }
             }
@@ -648,18 +650,18 @@ public class BuildOrchestrator {
         Map<String, List<String>> dependents = new HashMap<>();
         for (ModuleBuild m : modules) {
             for (ModuleBuild dep : m.getDependencies()) {
-                dependents.computeIfAbsent(dep.artifactId(), k -> new ArrayList<>()).add(m.artifactId());
+                dependents.computeIfAbsent(dep.key(), k -> new ArrayList<>()).add(m.key());
             }
             for (ModuleBuild dep : m.getTestDependencies()) {
-                dependents.computeIfAbsent(dep.artifactId(), k -> new ArrayList<>()).add(m.artifactId());
+                dependents.computeIfAbsent(dep.key(), k -> new ArrayList<>()).add(m.key());
             }
             for (ModuleBuild dep : m.getBuildOrderDependencies()) {
-                dependents.computeIfAbsent(dep.artifactId(), k -> new ArrayList<>()).add(m.artifactId());
+                dependents.computeIfAbsent(dep.key(), k -> new ArrayList<>()).add(m.key());
             }
         }
         Map<String, Integer> result = new HashMap<>();
         for (ModuleBuild m : modules) {
-            computeForwardReachRecursive(m.artifactId(), dependents, result);
+            computeForwardReachRecursive(m.key(), dependents, result);
         }
         return result;
     }
@@ -690,14 +692,14 @@ public class BuildOrchestrator {
         for (ModuleBuild m : allModules) {
             for (String sel : selectors) {
                 if (sel.contains(":")) {
-                    if ((m.groupId() + ":" + m.artifactId()).equals(sel)) {
-                        selected.add(m.artifactId());
+                    if (m.key().equals(sel)) {
+                        selected.add(m.key());
                     }
                 } else if (sel.equals(m.artifactId())) {
-                    selected.add(m.artifactId());
+                    selected.add(m.key());
                 } else if (m.baseDir().toString().equals(sel)
                         || m.baseDir().toString().endsWith("/" + sel)) {
-                    selected.add(m.artifactId());
+                    selected.add(m.key());
                 }
             }
         }
@@ -711,17 +713,17 @@ public class BuildOrchestrator {
                     ModuleBuild m = byId.get(id);
                     if (m == null) continue;
                     for (ModuleBuild dep : m.getDependencies()) {
-                        if (needed.add(dep.artifactId())) {
+                        if (needed.add(dep.key())) {
                             changed = true;
                         }
                     }
                     for (ModuleBuild dep : m.getTestDependencies()) {
-                        if (needed.add(dep.artifactId())) {
+                        if (needed.add(dep.key())) {
                             changed = true;
                         }
                     }
                     for (ModuleBuild dep : m.getBuildOrderDependencies()) {
-                        if (needed.add(dep.artifactId())) {
+                        if (needed.add(dep.key())) {
                             changed = true;
                         }
                     }
@@ -731,7 +733,7 @@ public class BuildOrchestrator {
 
         List<ModuleBuild> filtered = new ArrayList<>();
         for (ModuleBuild m : allModules) {
-            if (needed.contains(m.artifactId())) {
+            if (needed.contains(m.key())) {
                 filtered.add(m);
             }
         }
@@ -791,13 +793,13 @@ public class BuildOrchestrator {
         Map<String, List<ModuleBuild>> dependents = new HashMap<>();
         for (ModuleBuild m : modules) {
             for (ModuleBuild dep : m.getDependencies()) {
-                dependents.computeIfAbsent(dep.artifactId(), k -> new ArrayList<>()).add(m);
+                dependents.computeIfAbsent(dep.key(), k -> new ArrayList<>()).add(m);
             }
             for (ModuleBuild dep : m.getTestDependencies()) {
-                dependents.computeIfAbsent(dep.artifactId(), k -> new ArrayList<>()).add(m);
+                dependents.computeIfAbsent(dep.key(), k -> new ArrayList<>()).add(m);
             }
             for (ModuleBuild dep : m.getBuildOrderDependencies()) {
-                dependents.computeIfAbsent(dep.artifactId(), k -> new ArrayList<>()).add(m);
+                dependents.computeIfAbsent(dep.key(), k -> new ArrayList<>()).add(m);
             }
         }
         Set<String> willRebuild = new LinkedHashSet<>();
@@ -809,17 +811,17 @@ public class BuildOrchestrator {
             String reason = reasons.get(i);
             if (reason != null) {
                 if (explain) {
-                    System.out.println("[incremental] " + m.artifactId() + ": " + reason);
+                    System.out.println("[incremental] " + m.key() + ": " + reason);
                 }
-                willRebuild.add(m.artifactId());
-                queue.add(m.artifactId());
+                willRebuild.add(m.key());
+                queue.add(m.key());
             }
         }
         while (!queue.isEmpty()) {
             String id = queue.poll();
             for (ModuleBuild dep : dependents.getOrDefault(id, List.of())) {
-                if (willRebuild.add(dep.artifactId())) {
-                    queue.add(dep.artifactId());
+                if (willRebuild.add(dep.key())) {
+                    queue.add(dep.key());
                 }
             }
         }
@@ -833,22 +835,22 @@ public class BuildOrchestrator {
      * jar won't exist). An optional dependency doesn't count: a module doesn't need it to build, and its jar is simply
      * left off the classpath when it wasn't built.
      *
-     * @param installPathToArtifactId the module each reactor jar, as a deployment classpath entry, belongs to
+     * @param installPathToKey the module each reactor jar, as a deployment classpath entry, belongs to
      */
     public static Set<String> modulesNeedingKotlin(Collection<ModuleBuild> modules,
-                                                   Map<String, String> installPathToArtifactId) {
+                                                   Map<String, String> installPathToKey) {
         Set<String> skipped = new LinkedHashSet<>();
         for (ModuleBuild m : modules) {
-            if (m.hasKotlinSources()) skipped.add(m.artifactId());
+            if (m.hasKotlinSources()) skipped.add(m.key());
         }
         boolean changed = !skipped.isEmpty();
         while (changed) {
             changed = false;
             for (ModuleBuild m : modules) {
-                if (skipped.contains(m.artifactId())) continue;
+                if (skipped.contains(m.key())) continue;
                 if (hardDependencyIds(m).stream().anyMatch(skipped::contains)
-                        || deploymentModuleIds(m, installPathToArtifactId).stream().anyMatch(skipped::contains)) {
-                    skipped.add(m.artifactId());
+                        || deploymentModuleIds(m, installPathToKey).stream().anyMatch(skipped::contains)) {
+                    skipped.add(m.key());
                     changed = true;
                 }
             }
@@ -856,12 +858,12 @@ public class BuildOrchestrator {
         return skipped;
     }
 
-    private static Set<String> deploymentModuleIds(ModuleBuild m, Map<String, String> installPathToArtifactId) {
+    private static Set<String> deploymentModuleIds(ModuleBuild m, Map<String, String> installPathToKey) {
         Set<String> ids = new HashSet<>();
         // an extension's descriptor tolerates a deployment jar that wasn't built; building or generating code doesn't
         if (m.hasGenerateCodeGoal() || m.hasGenerateCodeTestsGoal() || m.hasQuarkusBuildPlugin()) {
             for (String path : m.deploymentClasspath()) {
-                String id = installPathToArtifactId.get(reactorKey(path));
+                String id = installPathToKey.get(reactorKey(path));
                 if (id != null) ids.add(id);
             }
         }
@@ -883,7 +885,7 @@ public class BuildOrchestrator {
     }
 
     public static void wireDependencies(List<ModuleBuild> modules, Map<String, ModuleBuild> byId) {
-        Map<String, String> installPathToArtifactId = new HashMap<>();
+        Map<String, String> installPathToKey = new HashMap<>();
         for (ModuleBuild m : modules) {
             if (!"pom".equals(m.packaging())) {
                 String installPath = LocalRepository.TOKEN + "/"
@@ -891,7 +893,7 @@ public class BuildOrchestrator {
                         + m.artifactId() + "/"
                         + m.version() + "/"
                         + m.artifactId() + "-" + m.version() + ".jar";
-                installPathToArtifactId.put(installPath, m.artifactId());
+                installPathToKey.put(installPath, m.key());
             }
         }
 
@@ -905,7 +907,7 @@ public class BuildOrchestrator {
             if (m.hasExtensionPlugin() || m.hasGenerateCodeGoal() || m.hasGenerateCodeTestsGoal()
                     || m.hasQuarkusBuildPlugin()) {
                 for (String path : m.deploymentClasspath()) {
-                    String reactorId = installPathToArtifactId.get(reactorKey(path));
+                    String reactorId = installPathToKey.get(reactorKey(path));
                     if (reactorId != null && !allDepIds.contains(reactorId)) {
                         allDepIds.add(reactorId);
                     }
@@ -913,7 +915,7 @@ public class BuildOrchestrator {
             }
             // Modules that provide the source generators must be built first, but are not on the classpath
             for (String path : m.generatorClasspath()) {
-                String reactorId = installPathToArtifactId.get(reactorKey(path));
+                String reactorId = installPathToKey.get(reactorKey(path));
                 if (reactorId != null && !allDepIds.contains(reactorId)) {
                     allDepIds.add(reactorId);
                 }
@@ -939,7 +941,7 @@ public class BuildOrchestrator {
             List<ModuleBuild> testDeps = m.testModuleDependencyIds().stream()
                     .map(byId::get)
                     .filter(Objects::nonNull)
-                    .filter(d -> !compileDepIds.contains(d.artifactId()))
+                    .filter(d -> !compileDepIds.contains(d.key()))
                     .toList();
             m.setTestDependencies(testDeps);
 

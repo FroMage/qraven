@@ -176,7 +176,7 @@ public class PomParser {
             if (moduleInfos[i] != null && modelArray[i] != null) {
                 modules.add(moduleInfos[i]);
                 effectiveModels.put(
-                        moduleInfos[i].getGroupId() + ":" + moduleInfos[i].getArtifactId(),
+                        moduleInfos[i].getKey(),
                         modelArray[i]);
             }
         }
@@ -186,7 +186,7 @@ public class PomParser {
 
         Set<String> reactorGAs = new LinkedHashSet<>();
         for (ModuleInfo m : modules) {
-            reactorGAs.add(m.getGroupId() + ":" + m.getArtifactId());
+            reactorGAs.add(m.getKey());
         }
 
         resolver.setReactorGAs(reactorGAs);
@@ -203,7 +203,7 @@ public class PomParser {
             for (ModuleInfo info : modules) {
                 futures.add(executor.submit(() -> {
                     Model model = effectiveModels.get(
-                            info.getGroupId() + ":" + info.getArtifactId());
+                            info.getKey());
                     if (model == null) return;
 
                     resolveOwn(model, info, reactorGAs, resolveTimings);
@@ -248,11 +248,12 @@ public class PomParser {
 
         // Like Maven's reactor, build (and so also-make, and install) the parent before its children: a child
         // can't be resolved from the local repository without its parent POM.
-        if (info.getParentArtifactId() != null
-                && reactorGAs.contains(info.getParentGroupId() + ":" + info.getParentArtifactId())
-                && !info.getParentArtifactId().equals(info.getArtifactId())
-                && !info.getBuildOrderReactorDependencies().contains(info.getParentArtifactId())) {
-            info.getBuildOrderReactorDependencies().add(info.getParentArtifactId());
+        String parentKey = info.getParentKey();
+        if (parentKey != null
+                && reactorGAs.contains(parentKey)
+                && !parentKey.equals(info.getKey())
+                && !info.getBuildOrderReactorDependencies().contains(parentKey)) {
+            info.getBuildOrderReactorDependencies().add(parentKey);
         }
 
         // Same for the reactor modules that plugins depend on (e.g. enforcer rules): Maven resolves them from the
@@ -264,10 +265,11 @@ public class PomParser {
             }
             for (Plugin plugin : plugins) {
                 for (Dependency dep : plugin.getDependencies()) {
-                    if (reactorGAs.contains(dep.getGroupId() + ":" + dep.getArtifactId())
-                            && !dep.getArtifactId().equals(info.getArtifactId())
-                            && !info.getBuildOrderReactorDependencies().contains(dep.getArtifactId())) {
-                        info.getBuildOrderReactorDependencies().add(dep.getArtifactId());
+                    String depKey = dep.getGroupId() + ":" + dep.getArtifactId();
+                    if (reactorGAs.contains(depKey)
+                            && !depKey.equals(info.getKey())
+                            && !info.getBuildOrderReactorDependencies().contains(depKey)) {
+                        info.getBuildOrderReactorDependencies().add(depKey);
                     }
                 }
             }
@@ -297,18 +299,20 @@ public class PomParser {
                 if (!exec.getGoals().contains("generate-platform-descriptor") || "none".equals(exec.getPhase())) continue;
                 List<String> ids = new ArrayList<>();
                 for (Dependency dep : model.getDependencies()) {
-                    if (reactorGAs.contains(dep.getGroupId() + ":" + dep.getArtifactId())) ids.add(dep.getArtifactId());
+                    String depKey = dep.getGroupId() + ":" + dep.getArtifactId();
+                    if (reactorGAs.contains(depKey)) ids.add(depKey);
                 }
                 Xpp3Dom execConfig = (Xpp3Dom) exec.getConfiguration();
                 Xpp3Dom pluginConfig = (Xpp3Dom) plugin.getConfiguration();
                 String bomGroupId = extractConfigValue("bomGroupId", execConfig, pluginConfig);
                 String bomArtifactId = extractConfigValue("bomArtifactId", execConfig, pluginConfig);
                 if (bomArtifactId == null) bomArtifactId = info.getArtifactId().replaceFirst("-quarkus-platform-descriptor$", "");
-                if (reactorGAs.contains((bomGroupId != null ? bomGroupId : info.getGroupId()) + ":" + bomArtifactId)) {
-                    ids.add(bomArtifactId);
+                String bomKey = (bomGroupId != null ? bomGroupId : info.getGroupId()) + ":" + bomArtifactId;
+                if (reactorGAs.contains(bomKey)) {
+                    ids.add(bomKey);
                 }
                 for (String id : ids) {
-                    if (!id.equals(info.getArtifactId()) && !info.getBuildOrderReactorDependencies().contains(id)) {
+                    if (!id.equals(info.getKey()) && !info.getBuildOrderReactorDependencies().contains(id)) {
                         info.getBuildOrderReactorDependencies().add(id);
                     }
                 }
@@ -323,7 +327,7 @@ public class PomParser {
         List<String> allReactorGAsList = new ArrayList<>(reactorGAs);
         for (ModuleInfo info : subset) {
             if (info.isHasExtensionPlugin()) {
-                Model model = effectiveModels.get(info.getGroupId() + ":" + info.getArtifactId());
+                Model model = effectiveModels.get(info.getKey());
                 if (model != null) {
                     collectExtensionMetadata(model, info, allReactorGAsList);
                 }
@@ -333,7 +337,7 @@ public class PomParser {
 
         for (ModuleInfo info : subset) {
             if (info.isHasQuarkusBuildPlugin() || info.isHasExtensionPlugin()) {
-                Model model = effectiveModels.get(info.getGroupId() + ":" + info.getArtifactId());
+                Model model = effectiveModels.get(info.getKey());
                 if (model != null) {
                     extractQuarkusBuildProperties(model, info, modules);
                 }
@@ -361,7 +365,7 @@ public class PomParser {
             if (!m.isHasExtensionPlugin()) continue;
             String deployArtifact = m.getExtensionDescriptorProperties().get("deployment-artifact");
             if (deployArtifact != null) {
-                allReactorExtDeployments.put(m.getGroupId() + ":" + m.getArtifactId(), deployArtifact);
+                allReactorExtDeployments.put(m.getKey(), deployArtifact);
             }
         }
         for (ModuleInfo m : modules) {
@@ -461,7 +465,7 @@ public class PomParser {
 
         Set<String> reactorGAs = new LinkedHashSet<>();
         for (ModuleInfo m : stored) {
-            reactorGAs.add(m.getGroupId() + ":" + m.getArtifactId());
+            reactorGAs.add(m.getKey());
         }
         resolver.setReactorGAs(reactorGAs);
 
@@ -529,8 +533,8 @@ public class PomParser {
                         + " changed");
             }
             modules.set(dirty.get(k), info);
-            effectiveModels.put(info.getGroupId() + ":" + info.getArtifactId(), models[k]);
-            recomputed.add(info.getGroupId() + ":" + info.getArtifactId());
+            effectiveModels.put(info.getKey(), models[k]);
+            recomputed.add(info.getKey());
         }
 
         List<ModuleInfo> changed = new ArrayList<>(dirty.size());
@@ -545,7 +549,7 @@ public class PomParser {
             List<Future<?>> futures = new ArrayList<>();
             for (ModuleInfo info : changed) {
                 futures.add(executor.submit(() -> {
-                    resolveOwn(effectiveModels.get(info.getGroupId() + ":" + info.getArtifactId()), info,
+                    resolveOwn(effectiveModels.get(info.getKey()), info,
                             reactorGAs, resolveTimings);
                     progress("resolve", info.getArtifactId(), resolveCounter.incrementAndGet(), changed.size());
                 }));
@@ -1523,7 +1527,7 @@ public class PomParser {
             }
             if (!props.containsKey("deployment-artifact")) {
                 props.put("deployment-artifact",
-                        info.getGroupId() + ":" + info.getArtifactId() + "-deployment:" + info.getVersion());
+                        info.getKey() + "-deployment:" + info.getVersion());
             }
             return;
         }
@@ -1748,10 +1752,8 @@ public class PomParser {
      */
     private void resolveSourceGeneratorClasspaths(List<ModuleInfo> modules, Set<String> reactorGAs) {
         Map<String, ModuleInfo> byGA = new LinkedHashMap<>();
-        Map<String, ModuleInfo> byArtifactId = new LinkedHashMap<>();
         for (ModuleInfo m : modules) {
-            byGA.put(m.getGroupId() + ":" + m.getArtifactId(), m);
-            byArtifactId.put(m.getArtifactId(), m);
+            byGA.put(m.getKey(), m);
         }
         for (ModuleInfo info : modules) {
             if (info.getGeneratorPluginDependencies().isEmpty()) continue;
@@ -1760,7 +1762,7 @@ public class PomParser {
                 String[] parts = gav.split(":");
                 ModuleInfo reactorModule = byGA.get(parts[0] + ":" + parts[1]);
                 if (reactorModule != null) {
-                    addReactorModuleClasspath(reactorModule, byArtifactId, classpath, new HashSet<>());
+                    addReactorModuleClasspath(reactorModule, byGA, classpath, new HashSet<>());
                 } else {
                     for (String path : resolver.resolveAnnotationProcessorPath(parts[0], parts[1], parts[2], null)) {
                         if (!classpath.contains(path)) classpath.add(path);
@@ -1771,17 +1773,17 @@ public class PomParser {
         }
     }
 
-    private void addReactorModuleClasspath(ModuleInfo module, Map<String, ModuleInfo> byArtifactId,
+    private void addReactorModuleClasspath(ModuleInfo module, Map<String, ModuleInfo> byKey,
                                            List<String> classpath, Set<String> visited) {
-        if (!visited.add(module.getArtifactId())) return;
+        if (!visited.add(module.getKey())) return;
         String jar = resolver.expectedArtifactPath(module.getGroupId(), module.getArtifactId(), module.getVersion());
         if (!classpath.contains(jar)) classpath.add(jar);
         for (String cp : module.getCompileClasspath()) {
             if (!classpath.contains(cp)) classpath.add(cp);
         }
         for (String depId : module.getReactorDependencies()) {
-            ModuleInfo dep = byArtifactId.get(depId);
-            if (dep != null) addReactorModuleClasspath(dep, byArtifactId, classpath, visited);
+            ModuleInfo dep = byKey.get(depId);
+            if (dep != null) addReactorModuleClasspath(dep, byKey, classpath, visited);
         }
     }
 
@@ -2012,7 +2014,7 @@ public class PomParser {
         Set<String> excludedReactorDeps = new LinkedHashSet<>();
         collectTransitiveReactorDeps(reactorDepIds, allModules, excludedReactorDeps, true);
         for (String depId : reactorDepIds) {
-            for (ModuleInfo m : moduleIndex(allModules).withArtifactId(depId)) {
+            for (ModuleInfo m : moduleIndex(allModules).withKey(depId)) {
                 if ("pom".equals(m.getPackaging())) continue;
                 if (m.isHasExtensionPlugin()) {
                     // Build extension properties from POM data (avoids stale JAR data)
@@ -2030,7 +2032,7 @@ public class PomParser {
         // Also scan reactor deps' external classpath jars for extensions
         // At build time, addReactorJars() adds these to the full classpath
         for (String depId : reactorDepIds) {
-            for (ModuleInfo m : moduleIndex(allModules).withArtifactId(depId)) {
+            for (ModuleInfo m : moduleIndex(allModules).withKey(depId)) {
                 if ("pom".equals(m.getPackaging())) continue;
                 for (String jarPath : m.getCompileClasspath()) {
                     scanExtensionJar(jarPath, extensionArtifacts, extensionDevProps, deploymentGAVs);
@@ -2042,7 +2044,7 @@ public class PomParser {
         // Build excluded deployment artifact set from excluded reactor deps
         Set<String> excludedDeploymentGAs = new LinkedHashSet<>();
         for (String excludedId : excludedReactorDeps) {
-            for (ModuleInfo m : moduleIndex(allModules).withArtifactId(excludedId)) {
+            for (ModuleInfo m : moduleIndex(allModules).withKey(excludedId)) {
                 if (m.isHasExtensionPlugin()) {
                     String deployGA = m.getExtensionDescriptorProperties().get("deployment-artifact");
                     if (deployGA != null) {
@@ -2102,7 +2104,7 @@ public class PomParser {
 
         for (String depId : reactorDepIds) {
             if (protocVersion != null && grpcVersion != null && quarkusGrpcVersion != null) break;
-            for (ModuleInfo m : moduleIndex(allModules).withArtifactId(depId)) {
+            for (ModuleInfo m : moduleIndex(allModules).withKey(depId)) {
                 if ("pom".equals(m.getPackaging())) continue;
                 if (quarkusGrpcVersion == null && "quarkus-grpc-protoc-plugin".equals(m.getArtifactId())) {
                     quarkusGrpcVersion = m.getVersion();
@@ -2159,16 +2161,14 @@ public class PomParser {
             String ga = parts[0] + ":" + parts[1];
             if (!reactorGAs.contains(ga)) continue;
             Set<String> deployModuleAndDeps = new LinkedHashSet<>();
-            deployModuleAndDeps.add(parts[1]);
-            for (ModuleInfo m : moduleIndex(allModules).withArtifactId(parts[1])) {
-                if (m.getGroupId().equals(parts[0])) {
-                    deployModuleAndDeps.addAll(m.getReactorDependencies());
-                    collectTransitiveReactorDeps(deployModuleAndDeps, allModules, new LinkedHashSet<>());
-                    break;
-                }
+            deployModuleAndDeps.add(ga);
+            for (ModuleInfo m : moduleIndex(allModules).withKey(ga)) {
+                deployModuleAndDeps.addAll(m.getReactorDependencies());
+                collectTransitiveReactorDeps(deployModuleAndDeps, allModules, new LinkedHashSet<>());
+                break;
             }
             for (String depId : deployModuleAndDeps) {
-                for (ModuleInfo m : moduleIndex(allModules).withArtifactId(depId)) {
+                for (ModuleInfo m : moduleIndex(allModules).withKey(depId)) {
                     if (hasCodegenServiceInSources(m)) return true;
                     break;
                 }
@@ -2178,7 +2178,7 @@ public class PomParser {
         Set<String> reactorDepIds = new LinkedHashSet<>(module.getReactorDependencies());
         collectTransitiveReactorDeps(reactorDepIds, allModules, new LinkedHashSet<>());
         for (String depId : reactorDepIds) {
-            for (ModuleInfo m : moduleIndex(allModules).withArtifactId(depId)) {
+            for (ModuleInfo m : moduleIndex(allModules).withKey(depId)) {
                 if (hasCodegenServiceInSources(m)) return true;
                 break;
             }
@@ -2214,7 +2214,7 @@ public class PomParser {
 
     private void buildReactorExtensionProps(ModuleInfo m, List<String> extensionArtifacts,
                                                Map<String, String> extensionDevProps, Set<String> deploymentGAVs) {
-        String ga = m.getGroupId() + ":" + m.getArtifactId();
+        String ga = m.getKey();
         if (extensionArtifacts.contains(ga)) return;
 
         String deploymentArtifact = m.getExtensionDescriptorProperties().get("deployment-artifact");
@@ -2255,30 +2255,30 @@ public class PomParser {
     }
 
     /**
-     * Modules by artifactId, in the order of the list they were built from. The metadata phase looks modules
+     * Modules by key (groupId:artifactId), in the order of the list they were built from. The metadata phase looks modules
      * up thousands of times per module, which was a linear scan over every module each time.
      */
     private static final class ModuleIndex {
         final List<ModuleInfo> source;
         final int size;
-        private final Map<String, List<ModuleInfo>> byArtifactId = new HashMap<>();
+        private final Map<String, List<ModuleInfo>> byKey = new HashMap<>();
 
         ModuleIndex(List<ModuleInfo> modules) {
             this.source = modules;
             this.size = modules.size();
             for (ModuleInfo m : modules) {
-                byArtifactId.computeIfAbsent(m.getArtifactId(), k -> new ArrayList<>(1)).add(m);
+                byKey.computeIfAbsent(m.getKey(), k -> new ArrayList<>(1)).add(m);
             }
         }
 
-        /** All modules with this artifactId, in list order (usually exactly one). */
-        List<ModuleInfo> withArtifactId(String artifactId) {
-            return byArtifactId.getOrDefault(artifactId, List.of());
+        /** All modules with this key, in list order (usually exactly one). */
+        List<ModuleInfo> withKey(String key) {
+            return byKey.getOrDefault(key, List.of());
         }
 
-        /** The last module with this artifactId, or null. */
-        ModuleInfo last(String artifactId) {
-            List<ModuleInfo> l = byArtifactId.get(artifactId);
+        /** The last module with this key, or null. */
+        ModuleInfo last(String key) {
+            List<ModuleInfo> l = byKey.get(key);
             return l == null ? null : l.get(l.size() - 1);
         }
     }
@@ -2470,13 +2470,13 @@ public class PomParser {
         if (deploymentGAVs.isEmpty()) return List.of();
 
         List<org.apache.maven.model.Dependency> externalDeploymentDeps = new ArrayList<>();
-        List<String> reactorDeploymentArtifactIds = new ArrayList<>();
+        List<String> reactorDeploymentKeys = new ArrayList<>();
 
-        Set<String> excludedDeploymentArtifactIds = new LinkedHashSet<>();
+        Set<String> excludedDeploymentKeys = new LinkedHashSet<>();
         for (String ga : excludedDeploymentGAs) {
             String[] parts = ga.split(":");
             if (parts.length >= 2) {
-                excludedDeploymentArtifactIds.add(parts[1]);
+                excludedDeploymentKeys.add(parts[0] + ":" + parts[1]);
             }
         }
 
@@ -2485,7 +2485,7 @@ public class PomParser {
             if (parts.length < 3) continue;
             String ga = parts[0] + ":" + parts[1];
             if (reactorGAs.contains(ga)) {
-                reactorDeploymentArtifactIds.add(parts[1]);
+                reactorDeploymentKeys.add(ga);
             } else {
                 org.apache.maven.model.Dependency dep = new org.apache.maven.model.Dependency();
                 dep.setGroupId(parts[0]);
@@ -2507,22 +2507,22 @@ public class PomParser {
 
         Set<String> runtimePaths = new LinkedHashSet<>(info.getCompileClasspath());
         runtimePaths.add(resolver.expectedArtifactPath(info.getGroupId(), info.getArtifactId(), info.getVersion()));
-        Set<String> deploymentArtifactIds = new LinkedHashSet<>();
+        Set<String> deploymentKeys = new LinkedHashSet<>();
         for (String gav : deploymentGAVs) {
             String[] dp = gav.split(":");
             if (dp.length >= 2) {
-                deploymentArtifactIds.add(dp[1]);
+                deploymentKeys.add(dp[0] + ":" + dp[1]);
             }
         }
         Set<String> runtimeReactorDeps = new LinkedHashSet<>();
         for (String depId : info.getReactorDependencies()) {
-            if (!deploymentArtifactIds.contains(depId)) {
+            if (!deploymentKeys.contains(depId)) {
                 runtimeReactorDeps.add(depId);
             }
         }
         collectTransitiveReactorDeps(runtimeReactorDeps, allModules, new LinkedHashSet<>(), true);
         for (String depId : runtimeReactorDeps) {
-            for (ModuleInfo m : moduleIndex(allModules).withArtifactId(depId)) {
+            for (ModuleInfo m : moduleIndex(allModules).withKey(depId)) {
                 if ("pom".equals(m.getPackaging())) continue;
                 runtimePaths.add(resolver.expectedArtifactPath(m.getGroupId(), m.getArtifactId(), m.getVersion()));
                 runtimePaths.addAll(m.getCompileClasspath());
@@ -2549,22 +2549,22 @@ public class PomParser {
         Set<String> deploymentOnlySet = new HashSet<>(deploymentOnly);
         Set<String> seenKeys = ClasspathKeys.keysOf(runtimePaths);
         seenKeys.addAll(ClasspathKeys.keysOf(deploymentOnly));
-        for (String artifactId : reactorDeploymentArtifactIds) {
-            collectReactorModuleClasspath(artifactId, allModules, deploymentOnly, deploymentOnlySet,
-                    runtimePaths, seenKeys, visited, excludedDeploymentArtifactIds);
+        for (String key : reactorDeploymentKeys) {
+            collectReactorModuleClasspath(key, allModules, deploymentOnly, deploymentOnlySet,
+                    runtimePaths, seenKeys, visited, excludedDeploymentKeys);
         }
 
         return deploymentOnly;
     }
 
     /** {@code resultSet} mirrors {@code result} for O(1) membership tests. */
-    private void collectReactorModuleClasspath(String artifactId, List<ModuleInfo> allModules,
+    private void collectReactorModuleClasspath(String moduleKey, List<ModuleInfo> allModules,
                                                 List<String> result, Set<String> resultSet,
                                                 Set<String> exclude, Set<String> seenKeys,
-                                                Set<String> visited, Set<String> excludedArtifactIds) {
-        if (!visited.add(artifactId)) return;
-        if (excludedArtifactIds.contains(artifactId)) return;
-        for (ModuleInfo m : moduleIndex(allModules).withArtifactId(artifactId)) {
+                                                Set<String> visited, Set<String> excludedKeys) {
+        if (!visited.add(moduleKey)) return;
+        if (excludedKeys.contains(moduleKey)) return;
+        for (ModuleInfo m : moduleIndex(allModules).withKey(moduleKey)) {
             if ("pom".equals(m.getPackaging())) continue;
 
             String jarPath = resolver.expectedArtifactPath(m.getGroupId(), m.getArtifactId(), m.getVersion());
@@ -2585,9 +2585,9 @@ public class PomParser {
             for (String depId : m.getReactorDependencies()) {
                 if (!optionalReactorDeps.contains(depId)) {
                     Set<String> depExclusions = m.getReactorDependencyExclusionsFor(depId);
-                    Set<String> mergedExclusions = excludedArtifactIds;
+                    Set<String> mergedExclusions = excludedKeys;
                     if (!depExclusions.isEmpty()) {
-                        mergedExclusions = new HashSet<>(excludedArtifactIds);
+                        mergedExclusions = new HashSet<>(excludedKeys);
                         mergedExclusions.addAll(depExclusions);
                     }
                     collectReactorModuleClasspath(depId, allModules, result, resultSet, exclude, seenKeys,
@@ -2731,7 +2731,7 @@ public class PomParser {
         List<String> testCompilerArgs = new ArrayList<>();
         List<String> annotationProcessorPaths = new ArrayList<>();
         List<String> testAnnotationProcessorPaths = new ArrayList<>();
-        List<String> reactorApArtifactIds = new ArrayList<>();
+        List<String> reactorApKeys = new ArrayList<>();
         // The expected (installed-layout) jar paths of processors that are reactor modules: built in this run, so
         // they may legitimately not exist yet, unlike the ones Aether resolved from the repository.
         Set<String> reactorApPaths = new HashSet<>();
@@ -2744,13 +2744,13 @@ public class PomParser {
             extractCompilerConfigFromPlugins(
                     model.getBuild().getPluginManagement().getPlugins(),
                     compilerArgs, testCompilerArgs, annotationProcessorPaths, testAnnotationProcessorPaths, managedDeps,
-                    reactorGAs, projectVersion, reactorApArtifactIds, reactorApPaths);
+                    reactorGAs, projectVersion, reactorApKeys, reactorApPaths);
         }
 
         if (model.getBuild() != null) {
             extractCompilerConfigFromPlugins(model.getBuild().getPlugins(),
                     compilerArgs, testCompilerArgs, annotationProcessorPaths, testAnnotationProcessorPaths, managedDeps,
-                    reactorGAs, projectVersion, reactorApArtifactIds, reactorApPaths);
+                    reactorGAs, projectVersion, reactorApKeys, reactorApPaths);
         }
 
         Properties props = model.getProperties();
@@ -2765,9 +2765,9 @@ public class PomParser {
         info.setTestAnnotationProcessorPaths(testAnnotationProcessorPaths);
         info.setDeclaredTestAnnotationProcessorPaths(new ArrayList<>(testAnnotationProcessorPaths));
         info.setTestApCacheable(checkApCacheable(testAnnotationProcessorPaths, reactorApPaths, info.getArtifactId()));
-        for (String apArtifactId : reactorApArtifactIds) {
-            if (!info.getReactorDependencies().contains(apArtifactId)) {
-                info.getReactorDependencies().add(apArtifactId);
+        for (String apKey : reactorApKeys) {
+            if (!info.getReactorDependencies().contains(apKey)) {
+                info.getReactorDependencies().add(apKey);
             }
         }
     }
@@ -2874,7 +2874,7 @@ public class PomParser {
                                                    List<Dependency> managedDeps,
                                                    Set<String> reactorGAs,
                                                    String projectVersion,
-                                                   List<String> reactorApArtifactIds,
+                                                   List<String> reactorApKeys,
                                                    Set<String> reactorApPaths) {
         for (Plugin plugin : plugins) {
             if (!"maven-compiler-plugin".equals(plugin.getArtifactId())) {
@@ -2886,7 +2886,7 @@ public class PomParser {
                 extractCompilerArgs(config, testCompilerArgs);
                 // plugin-level processors apply to both the main and the test compilation
                 List<String> declared = extractAnnotationProcessorPaths(config, managedDeps,
-                        reactorGAs, projectVersion, reactorApArtifactIds, reactorApPaths);
+                        reactorGAs, projectVersion, reactorApKeys, reactorApPaths);
                 if (declared != null) {
                     mainApPaths.addAll(declared);
                     testApPaths.addAll(declared);
@@ -2902,7 +2902,7 @@ public class PomParser {
                     if (main || !test) extractCompilerArgs(execConfig, compilerArgs);
                     if (test || !main) extractCompilerArgs(execConfig, testCompilerArgs);
                     List<String> declared = extractAnnotationProcessorPaths(execConfig, managedDeps,
-                            reactorGAs, projectVersion, reactorApArtifactIds, reactorApPaths);
+                            reactorGAs, projectVersion, reactorApKeys, reactorApPaths);
                     if (declared == null) continue;
                     // An execution's own configuration replaces the plugin-level one, as in Maven.
                     if (main || !test) {
@@ -2985,7 +2985,7 @@ public class PomParser {
                                                          List<Dependency> managedDeps,
                                                          Set<String> reactorGAs,
                                                          String projectVersion,
-                                                         List<String> reactorApArtifactIds,
+                                                         List<String> reactorApKeys,
                                                          Set<String> reactorApPaths) {
         Xpp3Dom appNode = config.getChild("annotationProcessorPaths");
         if (appNode == null) {
@@ -3021,7 +3021,7 @@ public class PomParser {
                         String reactorPath = resolver.expectedArtifactPath(gidNode.getValue(), aidNode.getValue(), ver);
                         annotationProcessorPaths.add(reactorPath);
                         reactorApPaths.add(reactorPath);
-                        reactorApArtifactIds.add(aidNode.getValue());
+                        reactorApKeys.add(gidNode.getValue() + ":" + aidNode.getValue());
                     } else {
                         List<String> resolved = resolver.resolveAnnotationProcessorPath(
                                 gidNode.getValue(), aidNode.getValue(), ver,
@@ -3036,9 +3036,9 @@ public class PomParser {
     }
 
     private void resolveReactorAnnotationProcessorClasspaths(List<ModuleInfo> modules, Set<String> reactorGAs) {
-        Map<String, ModuleInfo> byArtifactId = new LinkedHashMap<>();
+        Map<String, ModuleInfo> byKey = new LinkedHashMap<>();
         for (ModuleInfo m : modules) {
-            byArtifactId.put(m.getArtifactId(), m);
+            byKey.put(m.getKey(), m);
         }
         Map<String, ModuleInfo> byExpectedPath = null;
         for (ModuleInfo info : modules) {
@@ -3057,16 +3057,16 @@ public class PomParser {
                             resolver.expectedArtifactPath(m.getGroupId(), m.getArtifactId(), m.getVersion()), m);
                 }
             }
-            List<String> expanded = expandReactorProcessors(info.getAnnotationProcessorPaths(), byExpectedPath, byArtifactId);
+            List<String> expanded = expandReactorProcessors(info.getAnnotationProcessorPaths(), byExpectedPath, byKey);
             if (expanded != null) info.setAnnotationProcessorPaths(expanded);
-            expanded = expandReactorProcessors(info.getTestAnnotationProcessorPaths(), byExpectedPath, byArtifactId);
+            expanded = expandReactorProcessors(info.getTestAnnotationProcessorPaths(), byExpectedPath, byKey);
             if (expanded != null) info.setTestAnnotationProcessorPaths(expanded);
         }
     }
 
     /** The paths plus the classpaths of the reactor processors among them, or null if nothing was added. */
     private List<String> expandReactorProcessors(List<String> apPaths, Map<String, ModuleInfo> byExpectedPath,
-                                                 Map<String, ModuleInfo> byArtifactId) {
+                                                 Map<String, ModuleInfo> byKey) {
         if (apPaths.isEmpty()) return null;
         List<String> expanded = new ArrayList<>();
         for (String path : apPaths) {
@@ -3079,7 +3079,7 @@ public class PomParser {
                     }
                 }
                 for (String depId : m.getReactorDependencies()) {
-                    ModuleInfo dep = byArtifactId.get(depId);
+                    ModuleInfo dep = byKey.get(depId);
                     if (dep != null) {
                         String depPath = resolver.expectedArtifactPath(dep.getGroupId(), dep.getArtifactId(), dep.getVersion());
                         if (!expanded.contains(depPath) && !apPaths.contains(depPath)) {
@@ -3116,15 +3116,15 @@ public class PomParser {
             String scope = dep.getScope() != null ? dep.getScope() : "compile";
             String ga = dep.getGroupId() + ":" + dep.getArtifactId();
             if (("compile".equals(scope) || "provided".equals(scope)) && reactorGAs.contains(ga)) {
-                info.getReactorDependencies().add(dep.getArtifactId());
+                info.getReactorDependencies().add(ga);
                 if ("true".equals(dep.getOptional())) {
-                    info.getOptionalReactorDependencies().add(dep.getArtifactId());
+                    info.getOptionalReactorDependencies().add(ga);
                 }
                 if (dep.getExclusions() != null) {
                     for (org.apache.maven.model.Exclusion excl : dep.getExclusions()) {
                         String exclGA = excl.getGroupId() + ":" + excl.getArtifactId();
                         if (reactorGAs.contains(exclGA)) {
-                            info.addReactorDependencyExclusion(dep.getArtifactId(), excl.getArtifactId());
+                            info.addReactorDependencyExclusion(ga, exclGA);
                         }
                     }
                 }
@@ -3134,11 +3134,11 @@ public class PomParser {
                 if (hasTestSources && "test".equals(scope)) {
                     String type = dep.getType() != null ? dep.getType() : "jar";
                     if ("pom".equals(type)) {
-                        info.getBuildOrderReactorDependencies().add(dep.getArtifactId());
+                        info.getBuildOrderReactorDependencies().add(ga);
                     } else if ("test-jar".equals(type)) {
-                        info.getTestJarReactorDependencies().add(dep.getArtifactId());
+                        info.getTestJarReactorDependencies().add(ga);
                     } else {
-                        info.getTestReactorDependencies().add(dep.getArtifactId());
+                        info.getTestReactorDependencies().add(ga);
                     }
                 }
                 continue;

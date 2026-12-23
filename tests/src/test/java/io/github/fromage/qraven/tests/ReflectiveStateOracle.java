@@ -2,6 +2,7 @@ package io.github.fromage.qraven.tests;
 
 import io.github.fromage.qraven.hardcoded.Cbor;
 import io.github.fromage.qraven.hardcoded.ModuleInfo;
+import io.github.fromage.qraven.hardcoded.StateStore;
 
 
 import org.apache.maven.model.Model;
@@ -90,7 +91,7 @@ final class ReflectiveStateOracle {
 
         Cbor.Writer payload = new Cbor.Writer();
         payload.array(8)
-                .uint(2)
+                .uint(StateStore.FORMAT_VERSION)
                 .text(qravenVersion == null ? "" : qravenVersion)
                 .text(schemaHash())
                 .text(projectRoot.toString())
