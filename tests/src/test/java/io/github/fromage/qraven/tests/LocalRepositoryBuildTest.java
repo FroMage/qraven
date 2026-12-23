@@ -2,36 +2,16 @@ package io.github.fromage.qraven.tests;
 
 import io.github.fromage.qraven.hardcoded.LocalRepository;
 
-import org.apache.maven.model.io.xpp3.MavenXpp3Reader;
-import org.apache.maven.repository.internal.MavenRepositorySystemUtils;
-import org.eclipse.aether.AbstractRepositoryListener;
-import org.eclipse.aether.DefaultRepositorySystemSession;
-import org.eclipse.aether.RepositoryEvent;
-import org.eclipse.aether.RepositorySystem;
-import org.eclipse.aether.artifact.DefaultArtifact;
-import org.eclipse.aether.collection.CollectRequest;
-import org.eclipse.aether.connector.basic.BasicRepositoryConnectorFactory;
-import org.eclipse.aether.graph.Dependency;
-import org.eclipse.aether.impl.DefaultServiceLocator;
-import org.eclipse.aether.repository.RemoteRepository;
-import org.eclipse.aether.resolution.DependencyRequest;
-import org.eclipse.aether.spi.connector.RepositoryConnectorFactory;
-import org.eclipse.aether.spi.connector.transport.TransporterFactory;
-import org.eclipse.aether.transport.file.FileTransporterFactory;
-import org.eclipse.aether.transport.http.HttpTransporterFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
@@ -95,6 +75,8 @@ class LocalRepositoryBuildTest {
         int exit = qraven(project, log, "-Dmaven.repo.local=" + repo1);
         String out = Files.readString(log);
         assertThat(exit).as(out).isEqualTo(0);
+        // (the generation, which resolves, is where the remote repositories would be used)
+        assertThat(out).as("the build must not go to a remote repository").contains("Remote transfers: 0 initiated");
 
         for (String artifact : List.of("custom-repo-lib/1.0.0/custom-repo-lib-1.0.0.jar",
                 "custom-repo-lib/1.0.0/custom-repo-lib-1.0.0.pom",
@@ -126,6 +108,8 @@ class LocalRepositoryBuildTest {
         exit = qraven(project, log, "-Dmaven.repo.local=" + repo2);
         out = Files.readString(log);
         assertThat(exit).as(out).isEqualTo(0);
+        // (the generation, which resolves, is where the remote repositories would be used)
+        assertThat(out).as("the build must not go to a remote repository").contains("Remote transfers: 0 initiated");
         assertThat(out).contains("Regenerating: the system properties or JDK changed");
         assertThat(repo2.resolve("com/test/customrepo/custom-repo-app/1.0.0/custom-repo-app-1.0.0.jar"))
                 .isRegularFile();
@@ -179,52 +163,21 @@ class LocalRepositoryBuildTest {
     // --- a repository holding what the build needs, so that it does not depend on the network ---
 
     /**
-     * Copies from the real repository the files Aether touches to resolve qraven-runtime and the test project's
-     * dependency, poms and parents included.
+     * What the build resolves (qraven-runtime and its dependency graph as the build computes it, the plugins of the
+     * test project and their dependencies) is what the test JVM's private repository holds: it is a mirror of the
+     * repository Maven runs the tests with. A graph recomputed here with another resolver differs from the build's
+     * (versions, scopes), and whatever the seed misses is downloaded from Maven Central, which made this test depend
+     * on the network (and fail on a 429). {@code com/test}, where the other tests install, is left out.
      */
-    private static Path seedRepository(Path seed) throws Exception {
-        String version = new MavenXpp3Reader().read(Files.newBufferedReader(TEST_PROJECTS.getParent().resolve("pom.xml")))
-                .getVersion();
-        DefaultServiceLocator locator = MavenRepositorySystemUtils.newServiceLocator();
-        locator.addService(RepositoryConnectorFactory.class, BasicRepositoryConnectorFactory.class);
-        locator.addService(TransporterFactory.class, FileTransporterFactory.class);
-        locator.addService(TransporterFactory.class, HttpTransporterFactory.class);
-        RepositorySystem system = locator.getService(RepositorySystem.class);
-
-        Set<File> touched = new TreeSet<>();
-        DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession();
-        session.setLocalRepositoryManager(system.newLocalRepositoryManager(session,
-                new org.eclipse.aether.repository.LocalRepository(REAL_M2.toFile())));
-        session.setRepositoryListener(new AbstractRepositoryListener() {
-            @Override
-            public void artifactResolved(RepositoryEvent event) {
-                if (event.getArtifact() != null && event.getArtifact().getFile() != null) {
-                    touched.add(event.getArtifact().getFile());
-                }
-            }
-        });
-        // the "remote" repository is the private repository itself: nothing is downloaded from Maven Central at test time
-        List<RemoteRepository> central = List.of(
-                new RemoteRepository.Builder("central", "default", REAL_M2.toUri().toString()).build());
-        for (String gav : List.of("io.github.fromage.qraven:qraven-runtime:" + version,
-                "org.apache.commons:commons-lang3:3.14.0")) {
-            CollectRequest request = new CollectRequest(new Dependency(new DefaultArtifact(gav, null), "compile"),
-                    central);
-            system.resolveDependencies(session, new DependencyRequest(request, null));
-        }
-        for (File f : touched) {
-            Path rel = REAL_M2.relativize(f.toPath());
-            Path target = seed.resolve(rel);
-            Files.createDirectories(target.getParent());
-            Files.copy(f.toPath(), target);
-        }
-        return seed;
+    private static Path seedRepository(Path seed) throws IOException {
+        return copyTree(REAL_M2, seed, true, REAL_M2.resolve("com/test"));
     }
 
     /** A copy of a directory, with hard links for the files when asked to (they are not written to). */
-    private static Path copyTree(Path from, Path to, boolean link) throws IOException {
+    private static Path copyTree(Path from, Path to, boolean link, Path... excluded) throws IOException {
         try (Stream<Path> walk = Files.walk(from)) {
-            for (Path p : (Iterable<Path>) walk.sorted(Comparator.naturalOrder())::iterator) {
+            for (Path p : (Iterable<Path>) walk.filter(f -> Stream.of(excluded).noneMatch(f::startsWith))
+                    .sorted(Comparator.naturalOrder())::iterator) {
                 Path dest = to.resolve(from.relativize(p).toString());
                 if (Files.isDirectory(p)) {
                     Files.createDirectories(dest);
