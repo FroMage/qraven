@@ -41,7 +41,7 @@
             <!-- the session listener that makes the test JVM hermetic, see TestEnv -->
             <groupId>org.junit.platform</groupId>
             <artifactId>junit-platform-launcher</artifactId>
-            <version>1.10.2</version>
+            <version>${junit-platform.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

@@ -57,6 +57,8 @@
         <jboss-logging.version>3.6.3.Final</jboss-logging.version>
         <kotlin.version>2.4.20</kotlin.version>
         <junit.version>5.10.2</junit.version>
+        <!-- the JUnit Platform version that goes with junit.version (junit-bom 5.10.2 -> platform 1.10.2) -->
+        <junit-platform.version>1.10.2</junit-platform.version>
         <assertj.version>3.25.3</assertj.version>
     </properties>
 
